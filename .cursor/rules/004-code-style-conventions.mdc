@@ -1,0 +1,642 @@
+---
+alwaysApply: false
+---
+# Code Style & Development Conventions
+
+## Java 코딩 컨벤션
+
+### 네이밍 규칙
+```java
+// 클래스명: PascalCase
+public class UserService {}
+public class CarMaintenanceRecord {}
+
+// 메서드명, 변수명: camelCase
+public void findUserById() {}
+private String userName;
+
+// 상수: UPPER_SNAKE_CASE
+public static final String DEFAULT_PAGE_SIZE = "20";
+
+// 패키지명: lowercase with dot notation
+com.carcare.domain.user.service
+```
+
+### 클래스 구조 순서
+```java
+@Service
+@RequiredArgsConstructor
+@Transactional(readOnly = true)
+public class UserService {
+    
+    // 1. static 상수
+    private static final int DEFAULT_PAGE_SIZE = 20;
+    
+    // 2. 인스턴스 변수
+    private final UserMapper userMapper;
+    private final PasswordEncoder passwordEncoder;
+    
+    // 3. 생성자 (Lombok @RequiredArgsConstructor 사용)
+    
+    // 4. public 메서드
+    public UserDto findById(Long id) { }
+    
+    // 5. package-private 메서드
+    UserDto createUser(CreateUserRequest request) { }
+    
+    // 6. private 메서드
+    private void validateUser(User user) { }
+    
+    // 7. static 메서드
+    public static boolean isValidEmail(String email) { }
+}
+```
+
+### 어노테이션 사용 규칙
+
+#### Lombok 어노테이션
+```java
+// Entity/DTO 클래스
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+@AllArgsConstructor
+@Builder
+public class User {
+    private Long id;
+    private String username;
+}
+
+// Controller/Service 클래스
+@RestController
+@RequiredArgsConstructor
+public class UserController {
+    private final UserService userService;
+}
+```
+
+#### Validation 어노테이션
+```java
+public class CreateUserRequest {
+    
+    @NotBlank(message = "사용자명은 필수입니다")
+    @Size(min = 2, max = 50, message = "사용자명은 2-50자여야 합니다")
+    private String username;
+    
+    @NotBlank(message = "이메일은 필수입니다")
+    @Email(message = "올바른 이메일 형식이 아닙니다")
+    private String email;
+    
+    @Pattern(regexp = "^(?=.*[a-z])(?=.*[A-Z])(?=.*\\d)[a-zA-Z\\d@$!%*?&]{8,}$",
+             message = "비밀번호는 8자 이상, 대소문자, 숫자를 포함해야 합니다")
+    private String password;
+}
+```
+
+## 예외 처리 규칙
+
+### 커스텀 예외 정의
+```java
+// 비즈니스 예외 기본 클래스
+public abstract class BusinessException extends RuntimeException {
+    private final ErrorCode errorCode;
+    
+    protected BusinessException(ErrorCode errorCode) {
+        super(errorCode.getMessage());
+        this.errorCode = errorCode;
+    }
+}
+
+// 도메인별 예외
+public class UserNotFoundException extends BusinessException {
+    public UserNotFoundException(Long userId) {
+        super(ErrorCode.USER_NOT_FOUND);
+    }
+}
+
+// 에러 코드 열거형
+public enum ErrorCode {
+    USER_NOT_FOUND("U001", "사용자를 찾을 수 없습니다"),
+    INVALID_PASSWORD("U002", "비밀번호가 올바르지 않습니다");
+    
+    private final String code;
+    private final String message;
+}
+```
+
+### 전역 예외 처리
+```java
+@RestControllerAdvice
+@Slf4j
+public class GlobalExceptionHandler {
+    
+    @ExceptionHandler(BusinessException.class)
+    public ResponseEntity<ApiResponse<Void>> handleBusinessException(BusinessException e) {
+        log.warn("Business exception occurred: {}", e.getMessage());
+        return ResponseEntity.badRequest()
+            .body(ApiResponse.error(e.getErrorCode(), e.getMessage()));
+    }
+    
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public ResponseEntity<ApiResponse<Void>> handleValidationException(
+            MethodArgumentNotValidException e) {
+        String message = e.getBindingResult().getFieldErrors().stream()
+            .map(DefaultMessageSourceResolvable::getDefaultMessage)
+            .collect(Collectors.joining(", "));
+        
+        return ResponseEntity.badRequest()
+            .body(ApiResponse.error("VALIDATION_ERROR", message));
+    }
+}
+```
+
+## 로깅 규칙
+
+### 로깅 레벨 사용법
+```java
+@Slf4j
+@Service
+public class UserService {
+    
+    public UserDto findById(Long id) {
+        log.debug("Finding user by id: {}", id);  // 개발 시 디버깅 정보
+        
+        try {
+            UserDto user = userMapper.findById(id)
+                .map(UserDto::from)
+                .orElseThrow(() -> new UserNotFoundException(id));
+                
+            log.info("User found: {}", user.getUsername());  // 중요한 비즈니스 로직
+            return user;
+            
+        } catch (Exception e) {
+            log.error("Failed to find user by id: {}", id, e);  // 에러 발생
+            throw e;
+        }
+    }
+}
+```
+
+### 로그 포맷
+```yaml
+# application.yml
+logging:
+  pattern:
+    console: "[%d{HH:mm:ss.SSS}] [%5level] [%thread] %logger{36} - %msg%n"
+    file: "[%d{yyyy-MM-dd HH:mm:ss.SSS}] [%5level] [%thread] %logger{36} - %msg%n"
+  level:
+    com.carcare: DEBUG
+    org.springframework.security: DEBUG
+    org.mybatis: DEBUG
+```
+
+## 테스트 작성 규칙
+
+### 단위 테스트
+```java
+@ExtendWith(MockitoExtension.class)
+class UserServiceTest {
+    
+    @Mock
+    private UserMapper userMapper;
+    
+    @InjectMocks
+    private UserService userService;
+    
+    @Test
+    @DisplayName("사용자 ID로 조회 시 사용자가 존재하면 DTO를 반환한다")
+    void findById_WhenUserExists_ReturnsUserDto() {
+        // given
+        Long userId = 1L;
+        User user = User.builder()
+            .id(userId)
+            .username("testuser")
+            .build();
+        when(userMapper.findById(userId)).thenReturn(Optional.of(user));
+        
+        // when
+        UserDto result = userService.findById(userId);
+        
+        // then
+        assertThat(result.getId()).isEqualTo(userId);
+        assertThat(result.getUsername()).isEqualTo("testuser");
+    }
+}
+```
+
+### 통합 테스트
+```java
+@SpringBootTest
+@Testcontainers
+@Transactional
+class UserServiceIntegrationTest {
+    
+    @Container
+    static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:15")
+            .withDatabaseName("testdb")
+            .withUsername("test")
+            .withPassword("test");
+    
+    @Autowired
+    private UserService userService;
+    
+    @Test
+    @DisplayName("사용자 생성 통합 테스트")
+    void createUser_IntegrationTest() {
+        // 테스트 구현
+    }
+}
+```
+
+## 성능 최적화 가이드
+
+### 데이터베이스 쿼리 최적화
+- N+1 문제 방지를 위한 Batch 처리
+- 적절한 인덱스 사용
+- 페이징 처리 시 OFFSET 대신 커서 기반 페이징 고려
+
+### 캐싱 전략
+```java
+@Service
+@RequiredArgsConstructor
+public class UserService {
+    
+    @Cacheable(value = "users", key = "#id")
+    public UserDto findById(Long id) {
+        // 구현
+    }
+    
+    @CacheEvict(value = "users", key = "#userDto.id")
+    public UserDto updateUser(UserDto userDto) {
+        // 구현
+    }
+}
+```
+
+## 개발 프로세스 및 테스트 규칙
+
+### Task-Master 기반 개발
+- **필수**: 모든 개발 작업은 task-master MCP를 통해 태스크 단위로 관리
+- **태스크 분할**: 기능별로 세분화된 태스크 생성
+- **진행사항 업데이트**: 실시간으로 개발 진행상황을 task-master에 업데이트
+
+### 필수 테스트 작성 규칙
+```java
+// 1. 모든 클래스는 반드시 테스트 클래스 작성
+public class UserService {
+    // 비즈니스 로직
+}
+
+// 대응하는 테스트 클래스 필수
+class UserServiceTest {
+    // 모든 public 메서드에 대한 테스트
+    
+    @Test
+    @DisplayName("성공 케이스 테스트")
+    void method_Success_Test() { }
+    
+    @Test
+    @DisplayName("실패 케이스 테스트")  
+    void method_Failure_Test() { }
+    
+    @Test
+    @DisplayName("예외 상황 테스트")
+    void method_Exception_Test() { }
+}
+```
+
+### 테스트 커버리지 목표
+- **단위 테스트**: 모든 Service, Repository 클래스 80% 이상
+- **통합 테스트**: 주요 비즈니스 플로우 100% 커버
+- **API 테스트**: 모든 Controller 엔드포인트 테스트 필수
+
+### 테스트 네이밍 컨벤션
+```java
+// 테스트 메서드 네이밍: 메서드명_상황_예상결과
+@Test
+void findUserById_WhenUserExists_ReturnsUserDto() { }
+
+@Test  
+void findUserById_WhenUserNotExists_ThrowsUserNotFoundException() { }
+
+@Test
+void createUser_WhenInvalidEmail_ThrowsValidationException() { }
+``` # Code Style & Development Conventions
+
+## Java 코딩 컨벤션
+
+### 네이밍 규칙
+```java
+// 클래스명: PascalCase
+public class UserService {}
+public class CarMaintenanceRecord {}
+
+// 메서드명, 변수명: camelCase
+public void findUserById() {}
+private String userName;
+
+// 상수: UPPER_SNAKE_CASE
+public static final String DEFAULT_PAGE_SIZE = "20";
+
+// 패키지명: lowercase with dot notation
+com.carcare.domain.user.service
+```
+
+### 클래스 구조 순서
+```java
+@Service
+@RequiredArgsConstructor
+@Transactional(readOnly = true)
+public class UserService {
+    
+    // 1. static 상수
+    private static final int DEFAULT_PAGE_SIZE = 20;
+    
+    // 2. 인스턴스 변수
+    private final UserMapper userMapper;
+    private final PasswordEncoder passwordEncoder;
+    
+    // 3. 생성자 (Lombok @RequiredArgsConstructor 사용)
+    
+    // 4. public 메서드
+    public UserDto findById(Long id) { }
+    
+    // 5. package-private 메서드
+    UserDto createUser(CreateUserRequest request) { }
+    
+    // 6. private 메서드
+    private void validateUser(User user) { }
+    
+    // 7. static 메서드
+    public static boolean isValidEmail(String email) { }
+}
+```
+
+### 어노테이션 사용 규칙
+
+#### Lombok 어노테이션
+```java
+// Entity/DTO 클래스
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+@AllArgsConstructor
+@Builder
+public class User {
+    private Long id;
+    private String username;
+}
+
+// Controller/Service 클래스
+@RestController
+@RequiredArgsConstructor
+public class UserController {
+    private final UserService userService;
+}
+```
+
+#### Validation 어노테이션
+```java
+public class CreateUserRequest {
+    
+    @NotBlank(message = "사용자명은 필수입니다")
+    @Size(min = 2, max = 50, message = "사용자명은 2-50자여야 합니다")
+    private String username;
+    
+    @NotBlank(message = "이메일은 필수입니다")
+    @Email(message = "올바른 이메일 형식이 아닙니다")
+    private String email;
+    
+    @Pattern(regexp = "^(?=.*[a-z])(?=.*[A-Z])(?=.*\\d)[a-zA-Z\\d@$!%*?&]{8,}$",
+             message = "비밀번호는 8자 이상, 대소문자, 숫자를 포함해야 합니다")
+    private String password;
+}
+```
+
+## 예외 처리 규칙
+
+### 커스텀 예외 정의
+```java
+// 비즈니스 예외 기본 클래스
+public abstract class BusinessException extends RuntimeException {
+    private final ErrorCode errorCode;
+    
+    protected BusinessException(ErrorCode errorCode) {
+        super(errorCode.getMessage());
+        this.errorCode = errorCode;
+    }
+}
+
+// 도메인별 예외
+public class UserNotFoundException extends BusinessException {
+    public UserNotFoundException(Long userId) {
+        super(ErrorCode.USER_NOT_FOUND);
+    }
+}
+
+// 에러 코드 열거형
+public enum ErrorCode {
+    USER_NOT_FOUND("U001", "사용자를 찾을 수 없습니다"),
+    INVALID_PASSWORD("U002", "비밀번호가 올바르지 않습니다");
+    
+    private final String code;
+    private final String message;
+}
+```
+
+### 전역 예외 처리
+```java
+@RestControllerAdvice
+@Slf4j
+public class GlobalExceptionHandler {
+    
+    @ExceptionHandler(BusinessException.class)
+    public ResponseEntity<ApiResponse<Void>> handleBusinessException(BusinessException e) {
+        log.warn("Business exception occurred: {}", e.getMessage());
+        return ResponseEntity.badRequest()
+            .body(ApiResponse.error(e.getErrorCode(), e.getMessage()));
+    }
+    
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public ResponseEntity<ApiResponse<Void>> handleValidationException(
+            MethodArgumentNotValidException e) {
+        String message = e.getBindingResult().getFieldErrors().stream()
+            .map(DefaultMessageSourceResolvable::getDefaultMessage)
+            .collect(Collectors.joining(", "));
+        
+        return ResponseEntity.badRequest()
+            .body(ApiResponse.error("VALIDATION_ERROR", message));
+    }
+}
+```
+
+## 로깅 규칙
+
+### 로깅 레벨 사용법
+```java
+@Slf4j
+@Service
+public class UserService {
+    
+    public UserDto findById(Long id) {
+        log.debug("Finding user by id: {}", id);  // 개발 시 디버깅 정보
+        
+        try {
+            UserDto user = userMapper.findById(id)
+                .map(UserDto::from)
+                .orElseThrow(() -> new UserNotFoundException(id));
+                
+            log.info("User found: {}", user.getUsername());  // 중요한 비즈니스 로직
+            return user;
+            
+        } catch (Exception e) {
+            log.error("Failed to find user by id: {}", id, e);  // 에러 발생
+            throw e;
+        }
+    }
+}
+```
+
+### 로그 포맷
+```yaml
+# application.yml
+logging:
+  pattern:
+    console: "[%d{HH:mm:ss.SSS}] [%5level] [%thread] %logger{36} - %msg%n"
+    file: "[%d{yyyy-MM-dd HH:mm:ss.SSS}] [%5level] [%thread] %logger{36} - %msg%n"
+  level:
+    com.carcare: DEBUG
+    org.springframework.security: DEBUG
+    org.mybatis: DEBUG
+```
+
+## 테스트 작성 규칙
+
+### 단위 테스트
+```java
+@ExtendWith(MockitoExtension.class)
+class UserServiceTest {
+    
+    @Mock
+    private UserMapper userMapper;
+    
+    @InjectMocks
+    private UserService userService;
+    
+    @Test
+    @DisplayName("사용자 ID로 조회 시 사용자가 존재하면 DTO를 반환한다")
+    void findById_WhenUserExists_ReturnsUserDto() {
+        // given
+        Long userId = 1L;
+        User user = User.builder()
+            .id(userId)
+            .username("testuser")
+            .build();
+        when(userMapper.findById(userId)).thenReturn(Optional.of(user));
+        
+        // when
+        UserDto result = userService.findById(userId);
+        
+        // then
+        assertThat(result.getId()).isEqualTo(userId);
+        assertThat(result.getUsername()).isEqualTo("testuser");
+    }
+}
+```
+
+### 통합 테스트
+```java
+@SpringBootTest
+@Testcontainers
+@Transactional
+class UserServiceIntegrationTest {
+    
+    @Container
+    static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:15")
+            .withDatabaseName("testdb")
+            .withUsername("test")
+            .withPassword("test");
+    
+    @Autowired
+    private UserService userService;
+    
+    @Test
+    @DisplayName("사용자 생성 통합 테스트")
+    void createUser_IntegrationTest() {
+        // 테스트 구현
+    }
+}
+```
+
+## 성능 최적화 가이드
+
+### 데이터베이스 쿼리 최적화
+- N+1 문제 방지를 위한 Batch 처리
+- 적절한 인덱스 사용
+- 페이징 처리 시 OFFSET 대신 커서 기반 페이징 고려
+
+### 캐싱 전략
+```java
+@Service
+@RequiredArgsConstructor
+public class UserService {
+    
+    @Cacheable(value = "users", key = "#id")
+    public UserDto findById(Long id) {
+        // 구현
+    }
+    
+    @CacheEvict(value = "users", key = "#userDto.id")
+    public UserDto updateUser(UserDto userDto) {
+        // 구현
+    }
+}
+```
+
+## 개발 프로세스 및 테스트 규칙
+
+### Task-Master 기반 개발
+- **필수**: 모든 개발 작업은 task-master MCP를 통해 태스크 단위로 관리
+- **태스크 분할**: 기능별로 세분화된 태스크 생성
+- **진행사항 업데이트**: 실시간으로 개발 진행상황을 task-master에 업데이트
+
+### 필수 테스트 작성 규칙
+```java
+// 1. 모든 클래스는 반드시 테스트 클래스 작성
+public class UserService {
+    // 비즈니스 로직
+}
+
+// 대응하는 테스트 클래스 필수
+class UserServiceTest {
+    // 모든 public 메서드에 대한 테스트
+    
+    @Test
+    @DisplayName("성공 케이스 테스트")
+    void method_Success_Test() { }
+    
+    @Test
+    @DisplayName("실패 케이스 테스트")  
+    void method_Failure_Test() { }
+    
+    @Test
+    @DisplayName("예외 상황 테스트")
+    void method_Exception_Test() { }
+}
+```
+
+### 테스트 커버리지 목표
+- **단위 테스트**: 모든 Service, Repository 클래스 80% 이상
+- **통합 테스트**: 주요 비즈니스 플로우 100% 커버
+- **API 테스트**: 모든 Controller 엔드포인트 테스트 필수
+
+### 테스트 네이밍 컨벤션
+```java
+// 테스트 메서드 네이밍: 메서드명_상황_예상결과
+@Test
+void findUserById_WhenUserExists_ReturnsUserDto() { }
+
+@Test  
+void findUserById_WhenUserNotExists_ThrowsUserNotFoundException() { }
+
+@Test
+void createUser_WhenInvalidEmail_ThrowsValidationException() { }
+``` 

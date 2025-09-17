@@ -1,0 +1,358 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: car-center-backend-deployment
+  namespace: devlab-backend
+  labels:
+    app: car-center-backend
+    environment: prod
+    version: v1.0.0
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: car-center-backend
+      environment: prod
+  template:
+    metadata:
+      labels:
+        app: car-center-backend
+        environment: prod
+        version: v1.0.0
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+        prometheus.io/path: "/actuator/prometheus"
+    spec:
+      containers:
+      - name: car-center-backend
+        image: skaxdev.azurecr.io/car-center-backend:latest
+        imagePullPolicy: Always
+        ports:
+        - containerPort: 8080
+          name: http
+          protocol: TCP
+        env:
+        # Spring Configuration
+        - name: SPRING_PROFILES_ACTIVE
+          valueFrom:
+            configMapKeyRef:
+              name: car-center-config
+              key: SPRING_PROFILES_ACTIVE
+        
+        # Database Configuration
+        - name: DB_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: car-center-config
+              key: DB_HOST
+        - name: DB_PORT
+          valueFrom:
+            configMapKeyRef:
+              name: car-center-config
+              key: DB_PORT
+        - name: DB_NAME
+          valueFrom:
+            configMapKeyRef:
+              name: car-center-config
+              key: DB_NAME
+        - name: DB_USERNAME
+          valueFrom:
+            configMapKeyRef:
+              name: car-center-config
+              key: DB_USERNAME
+        - name: DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: car-center-secrets
+              key: DB_PASSWORD
+        
+        # Redis Configuration (비활성화)
+        - name: REDIS_ENABLED
+          valueFrom:
+            configMapKeyRef:
+              name: car-center-config
+              key: REDIS_ENABLED
+        - name: REDIS_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: car-center-config
+              key: REDIS_HOST
+        - name: REDIS_PORT
+          valueFrom:
+            configMapKeyRef:
+              name: car-center-config
+              key: REDIS_PORT
+        
+        # Mail Configuration
+        - name: MAIL_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: car-center-config
+              key: MAIL_HOST
+        - name: MAIL_PORT
+          valueFrom:
+            configMapKeyRef:
+              name: car-center-config
+              key: MAIL_PORT
+        - name: MAIL_FROM
+          valueFrom:
+            configMapKeyRef:
+              name: car-center-config
+              key: MAIL_FROM
+        - name: MAIL_ENABLED
+          valueFrom:
+            configMapKeyRef:
+              name: car-center-config
+              key: MAIL_ENABLED
+        - name: MAIL_USERNAME
+          value: "disabled"
+        - name: MAIL_PASSWORD
+          value: "disabled"
+        
+        # JWT Configuration
+        - name: JWT_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: car-center-secrets
+              key: JWT_SECRET
+        - name: JWT_ISSUER
+          valueFrom:
+            configMapKeyRef:
+              name: car-center-config
+              key: JWT_ISSUER
+        - name: JWT_AUDIENCE
+          valueFrom:
+            configMapKeyRef:
+              name: car-center-config
+              key: JWT_AUDIENCE
+        - name: JWT_ACCESS_TOKEN_EXPIRATION
+          valueFrom:
+            configMapKeyRef:
+              name: car-center-config
+              key: JWT_ACCESS_TOKEN_EXPIRATION
+        - name: JWT_REFRESH_TOKEN_EXPIRATION
+          valueFrom:
+            configMapKeyRef:
+              name: car-center-config
+              key: JWT_REFRESH_TOKEN_EXPIRATION
+        
+        # Toss Payments Configuration (비활성화)
+        - name: TOSS_ENABLED
+          valueFrom:
+            configMapKeyRef:
+              name: car-center-config
+              key: TOSS_ENABLED
+        - name: TOSS_SECRET_KEY
+          value: "disabled"
+        - name: TOSS_CLIENT_KEY
+          value: "disabled"
+        - name: TOSS_WEBHOOK_SECRET
+          value: "disabled"
+        - name: TOSS_BASE_URL
+          valueFrom:
+            configMapKeyRef:
+              name: car-center-config
+              key: TOSS_BASE_URL
+        - name: TOSS_SUCCESS_URL
+          valueFrom:
+            configMapKeyRef:
+              name: car-center-config
+              key: TOSS_SUCCESS_URL
+        - name: TOSS_FAIL_URL
+          valueFrom:
+            configMapKeyRef:
+              name: car-center-config
+              key: TOSS_FAIL_URL
+        - name: TOSS_TIMEOUT
+          valueFrom:
+            configMapKeyRef:
+              name: car-center-config
+              key: TOSS_TIMEOUT
+        - name: TOSS_RETRY_COUNT
+          valueFrom:
+            configMapKeyRef:
+              name: car-center-config
+              key: TOSS_RETRY_COUNT
+        - name: TOSS_TEST_MODE
+          valueFrom:
+            configMapKeyRef:
+              name: car-center-config
+              key: TOSS_TEST_MODE
+        
+        # NCP SMS Configuration (비활성화)
+        - name: NCP_ACCESS_KEY
+          value: "disabled"
+        - name: NCP_SECRET_KEY
+          value: "disabled"
+        - name: NCP_SMS_SERVICE_ID
+          value: "disabled"
+        - name: NCP_SMS_FROM_NUMBER
+          value: "disabled"
+        - name: NCP_SMS_API_URL
+          valueFrom:
+            configMapKeyRef:
+              name: car-center-config
+              key: NCP_SMS_API_URL
+        - name: NCP_SMS_ENABLED
+          valueFrom:
+            configMapKeyRef:
+              name: car-center-config
+              key: NCP_SMS_ENABLED
+        
+        # Application Configuration
+        - name: APP_ENVIRONMENT
+          valueFrom:
+            configMapKeyRef:
+              name: car-center-config
+              key: APP_ENVIRONMENT
+        - name: APP_DEBUG
+          valueFrom:
+            configMapKeyRef:
+              name: car-center-config
+              key: APP_DEBUG
+        - name: CORS_ALLOWED_ORIGINS
+          valueFrom:
+            configMapKeyRef:
+              name: car-center-config
+              key: CORS_ALLOWED_ORIGINS
+        
+        # Logging Configuration
+        - name: LOG_LEVEL_ROOT
+          valueFrom:
+            configMapKeyRef:
+              name: car-center-config
+              key: LOG_LEVEL_ROOT
+        - name: LOG_LEVEL_CARCARE
+          valueFrom:
+            configMapKeyRef:
+              name: car-center-config
+              key: LOG_LEVEL_CARCARE
+        - name: LOG_FILE_NAME
+          valueFrom:
+            configMapKeyRef:
+              name: car-center-config
+              key: LOG_FILE_NAME
+        - name: LOG_FILE_MAX_SIZE
+          valueFrom:
+            configMapKeyRef:
+              name: car-center-config
+              key: LOG_FILE_MAX_SIZE
+        - name: LOG_FILE_MAX_HISTORY
+          valueFrom:
+            configMapKeyRef:
+              name: car-center-config
+              key: LOG_FILE_MAX_HISTORY
+        
+        # JVM Options for production
+        - name: JAVA_OPTS
+          value: "-Xms1g -Xmx2g -XX:+UseG1GC -XX:MaxGCPauseMillis=200 -XX:+UnlockExperimentalVMOptions -XX:+UseCGroupMemoryLimitForHeap -Dspring.profiles.active=prod -Djava.security.egd=file:/dev/./urandom"
+        
+        # Volume mounts
+        volumeMounts:
+        - name: logs
+          mountPath: /app/logs
+        - name: config-volume
+          mountPath: /app/config
+          readOnly: true
+        - name: tmp
+          mountPath: /tmp
+        
+        # Resource limits and requests
+        resources:
+          requests:
+            memory: "1Gi"
+            cpu: "500m"
+          limits:
+            memory: "2Gi"
+            cpu: "1000m"
+        
+        # Health checks
+        livenessProbe:
+          httpGet:
+            path: /actuator/health/liveness
+            port: 8080
+            scheme: HTTP
+          initialDelaySeconds: 120
+          periodSeconds: 30
+          timeoutSeconds: 10
+          failureThreshold: 3
+          successThreshold: 1
+        
+        readinessProbe:
+          httpGet:
+            path: /actuator/health/readiness
+            port: 8080
+            scheme: HTTP
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+          successThreshold: 1
+        
+        # Startup probe for slow starting applications
+        startupProbe:
+          httpGet:
+            path: /actuator/health
+            port: 8080
+            scheme: HTTP
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 20
+          successThreshold: 1
+        
+        # Security context
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+      
+      # Volumes
+      volumes:
+      - name: logs
+        emptyDir: {}
+      - name: config-volume
+        configMap:
+          name: car-center-application-yaml
+          items:
+          - key: application-prod.yml
+            path: application-prod.yml
+      - name: tmp
+        emptyDir: {}
+      
+      # Pod scheduling
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              labelSelector:
+                matchExpressions:
+                - key: app
+                  operator: In
+                  values:
+                  - car-center
+              topologyKey: kubernetes.io/hostname
+      
+      # Tolerations for spot instances (if using)
+      tolerations:
+      - key: "kubernetes.azure.com/scalesetpriority"
+        operator: "Equal"
+        value: "spot"
+        effect: "NoSchedule"
+      
+      # Image pull secrets for Azure Container Registry
+      imagePullSecrets:
+      - name: acr-secret
+      
+      # Pod termination grace period
+      terminationGracePeriodSeconds: 60
+      
+      # DNS policy
+      dnsPolicy: ClusterFirst
+      
+      # Restart policy
+      restartPolicy: Always 

@@ -1,0 +1,350 @@
+# MyBatis & PostgreSQL Database Guidelines
+
+## MyBatis 설정 및 사용법
+
+### 프로젝트 구조
+```
+src/main/resources/
+├── mybatis/
+│   ├── config/
+│   │   └── mybatis-config.xml
+│   └── mapper/
+│       └── {domain}/
+│           └── {DomainName}Mapper.xml
+└── application.yml
+```
+
+### MyBatis 설정
+```yaml
+# application.yml
+mybatis:
+  config-location: classpath:mybatis/config/mybatis-config.xml
+  mapper-locations: classpath:mybatis/mapper/**/*.xml
+  type-aliases-package: com.carcare.domain.*.entity
+  configuration:
+    map-underscore-to-camel-case: true
+    default-fetch-size: 100
+    default-statement-timeout: 30
+```
+
+### Mapper 인터페이스 작성 규칙
+```java
+@Mapper
+@Repository
+public interface UserMapper {
+    
+    // 조회
+    Optional<User> findById(@Param("id") Long id);
+    List<User> findAll(@Param("offset") int offset, @Param("limit") int limit);
+    int countAll();
+    
+    // 삽입
+    void insert(User user);
+    void insertBatch(@Param("users") List<User> users);
+    
+    // 수정
+    int update(User user);
+    int updateSelective(User user);
+    
+    // 삭제
+    int deleteById(@Param("id") Long id);
+    int deleteByIds(@Param("ids") List<Long> ids);
+}
+```
+
+## XML Mapper 작성 규칙 (중요!)
+
+### ⚠️ XML 구문 오류 방지 필수 규칙
+
+#### 1. 비교 연산자 처리 (매우 중요!)
+XML에서는 `<`, `>`, `<=`, `>=` 기호를 직접 사용하면 파싱 오류가 발생합니다.
+
+**❌ 잘못된 사용:**
+```xml
+<if test="startDate != null">AND scheduled_date >= #{startDate}</if>
+<if test="endDate != null">AND scheduled_date <= #{endDate}</if>
+<if test="size > 0">LIMIT #{size}</if>
+```
+
+**✅ 올바른 사용 (방법 1 - CDATA 사용):**
+```xml
+<if test="startDate != null">AND scheduled_date <![CDATA[ >= ]]> #{startDate}</if>
+<if test="endDate != null">AND scheduled_date <![CDATA[ <= ]]> #{endDate}</if>
+<if test="size > 0">LIMIT #{size}</if>
+```
+
+**✅ 올바른 사용 (방법 2 - XML 엔티티 사용):**
+```xml
+<if test="startDate != null">AND scheduled_date &gt;= #{startDate}</if>
+<if test="endDate != null">AND scheduled_date &lt;= #{endDate}</if>
+<if test="size &gt; 0">LIMIT #{size}</if>
+```
+
+#### 2. XML 엔티티 참조표
+```
+< → &lt;
+> → &gt;
+<= → &lt;= 또는 <![CDATA[ <= ]]>
+>= → &gt;= 또는 <![CDATA[ >= ]]>
+& → &amp;
+" → &quot;
+' → &apos;
+```
+
+#### 3. 복잡한 조건문에서의 CDATA 사용
+```xml
+<!-- 시간 범위 조건 (복잡한 비교문) -->
+<select id="checkTimeConflict" resultType="boolean">
+    SELECT COUNT(*) > 0
+    FROM reservations
+    WHERE service_center_id = #{serviceCenterId}
+    AND status NOT IN ('CANCELLED')
+    AND (
+        (scheduled_date <![CDATA[ <= ]]> #{startTime} AND #{startTime} <![CDATA[ < ]]> scheduled_date + INTERVAL '1 minute' * estimated_duration)
+        OR (scheduled_date <![CDATA[ < ]]> #{endTime} AND #{endTime} <![CDATA[ <= ]]> scheduled_date + INTERVAL '1 minute' * estimated_duration)
+        OR (#{startTime} <![CDATA[ <= ]]> scheduled_date AND scheduled_date <![CDATA[ < ]]> #{endTime})
+    )
+    <if test="excludeId != null">
+        AND id != #{excludeId}
+    </if>
+</select>
+```
+
+### XML Mapper 기본 구조
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" 
+    "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="com.carcare.domain.user.repository.UserMapper">
+    
+    <!-- 공통 컬럼 정의 -->
+    <sql id="userColumns">
+        id, username, email, created_at, updated_at
+    </sql>
+    
+    <!-- ResultMap 정의 -->
+    <resultMap id="userResultMap" type="User">
+        <id property="id" column="id"/>
+        <result property="username" column="username"/>
+        <result property="email" column="email"/>
+        <result property="createdAt" column="created_at"/>
+        <result property="updatedAt" column="updated_at"/>
+    </resultMap>
+    
+    <!-- 조회 쿼리 -->
+    <select id="findById" resultMap="userResultMap">
+        SELECT <include refid="userColumns"/>
+        FROM users
+        WHERE id = #{id}
+    </select>
+    
+</mapper>
+```
+
+## PostgreSQL 데이터베이스 설정
+
+### 연결 설정
+```yaml
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5432/carcare
+    username: ${DB_USERNAME:carcare}
+    password: ${DB_PASSWORD:carcare}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      minimum-idle: 5
+      maximum-pool-size: 20
+      idle-timeout: 300000
+      max-lifetime: 1200000
+      connection-timeout: 60000
+```
+
+### 데이터베이스 스키마 확인 및 개발 규칙
+
+#### PostgreSQL MCP 사용 규칙
+- **필수**: 데이터베이스 정보가 필요한 경우 `postgres` 이름의 MCP를 사용
+- **금지**: MCP 연결이 안되면 다른 방법으로 개발하지 말고 MCP 확인을 요청
+- **스키마 확인**: 테이블 구조, 컬럼 정보, 제약조건은 MCP를 통해서만 확인
+- **개발 원칙**: 기존 DB 서버에 구성된 데이터베이스를 기반으로 개발
+
+#### 스키마 확인 방법
+```sql
+-- 테이블 목록 조회
+SELECT table_name FROM information_schema.tables 
+WHERE table_schema = 'public';
+
+-- 특정 테이블 구조 확인
+SELECT column_name, data_type, is_nullable, column_default
+FROM information_schema.columns 
+WHERE table_name = 'your_table_name';
+
+-- 제약조건 확인
+SELECT constraint_name, constraint_type 
+FROM information_schema.table_constraints 
+WHERE table_name = 'your_table_name';
+```
+
+### SQL 작성 규칙
+- 테이블명: snake_case (users, service_records)
+- 컬럼명: snake_case (created_at, updated_at)
+- 인덱스명: idx_{table}_{column}
+- FK 제약조건명: fk_{table}_{referenced_table}
+
+### 공통 컬럼
+```sql
+-- 모든 테이블에 포함할 공통 컬럼
+created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+created_by VARCHAR(100),
+updated_by VARCHAR(100)
+```
+
+## Repository Layer 패턴
+
+### Service에서 Repository 사용
+```java
+@Service
+@RequiredArgsConstructor
+@Transactional(readOnly = true)
+public class UserService {
+    
+    private final UserMapper userMapper;
+    
+    public UserDto findById(Long id) {
+        return userMapper.findById(id)
+            .map(UserDto::from)
+            .orElseThrow(() -> new UserNotFoundException(id));
+    }
+    
+    @Transactional
+    public UserDto create(CreateUserRequest request) {
+        User user = User.builder()
+            .username(request.getUsername())
+            .email(request.getEmail())
+            .build();
+            
+        userMapper.insert(user);
+        return UserDto.from(user);
+    }
+}
+```
+
+### 트랜잭션 관리
+- `@Transactional(readOnly = true)`: 조회 전용 메서드
+- `@Transactional`: 데이터 변경 메서드
+- 서비스 레이어에서 트랜잭션 경계 설정
+- 체크 예외 발생 시 롤백 설정: `@Transactional(rollbackFor = Exception.class)`
+
+### 페이징 처리
+```java
+// Mapper 인터페이스
+List<User> findAllWithPaging(@Param("offset") int offset, @Param("limit") int limit);
+int countAll();
+
+// Service에서 사용
+public PageResponse<UserDto> getUsers(int page, int size) {
+    int offset = page * size;
+    List<User> users = userMapper.findAllWithPaging(offset, size);
+    int total = userMapper.countAll();
+    
+    return PageResponse.of(
+        users.stream().map(UserDto::from).toList(),
+        page, size, total
+    );
+}
+```
+
+## XML 작성 시 자주 발생하는 오류와 해결책
+
+### 1. 파싱 오류 (SAXParseException)
+**원인**: XML에서 허용되지 않는 문자 사용
+**해결**: CDATA 또는 XML 엔티티 사용
+
+### 2. 조건문에서 비교 연산자 오류
+**원인**: `<if test="size > 0">` 같은 직접적인 비교 연산자 사용
+**해결**: `<if test="size &gt; 0">` 또는 CDATA 사용
+
+### 3. 날짜/시간 비교 오류
+**원인**: 날짜 범위 조건에서 `>=`, `<=` 직접 사용
+**해결**: 
+```xml
+<if test="startDate != null">AND date_field <![CDATA[ >= ]]> #{startDate}</if>
+<if test="endDate != null">AND date_field <![CDATA[ <= ]]> #{endDate}</if>
+```
+
+### 4. 동적 SQL에서 AND/OR 조건 오류
+**해결**: `<where>` 태그 사용으로 자동으로 WHERE 절과 AND/OR 처리
+
+## 데이터베이스 개발 프로세스
+
+### Task-Master 연동 개발
+1. **태스크 분할**: 데이터베이스 관련 작업을 task-master MCP로 세부 태스크 분할
+   - Entity 클래스 작성
+   - Mapper 인터페이스 작성
+   - XML Mapper 작성 (XML 구문 검증 포함)
+   - Service 레이어 구현
+   - 테스트 코드 작성
+
+2. **진행사항 추적**: 각 단계별 완료 상황을 task-master에 업데이트
+
+### 매번 확인해야 할 XML 검증 체크리스트
+- [ ] 모든 비교 연산자 (`<`, `>`, `<=`, `>=`)가 CDATA 또는 엔티티로 처리되었는가?
+- [ ] `<if test="">` 조건문에서 비교 연산자가 올바르게 처리되었는가?
+- [ ] 복잡한 SQL 조건문이 CDATA로 감싸져 있는가?
+- [ ] XML 문서가 well-formed인가?
+- [ ] 애플리케이션 시작 시 MyBatis 파싱 오류가 없는가?
+
+### 데이터베이스 테스트 필수 사항
+```java
+// Mapper 테스트 (MyBatis 테스트)
+@MybatisTest
+@Testcontainers
+class UserMapperTest {
+    
+    @Container
+    static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:15");
+    
+    @Autowired
+    private UserMapper userMapper;
+    
+    @Test
+    @DisplayName("사용자 삽입 테스트")
+    void insert_User_Success() {
+        // given
+        User user = User.builder()
+            .username("testuser")
+            .email("test@example.com")
+            .build();
+        
+        // when
+        userMapper.insert(user);
+        
+        // then
+        assertThat(user.getId()).isNotNull();
+        Optional<User> found = userMapper.findById(user.getId());
+        assertThat(found).isPresent();
+        assertThat(found.get().getUsername()).isEqualTo("testuser");
+    }
+}
+
+// Service 테스트
+@ExtendWith(MockitoExtension.class)
+class UserServiceTest {
+    
+    @Mock
+    private UserMapper userMapper;
+    
+    @InjectMocks
+    private UserService userService;
+    
+    @Test
+    @DisplayName("모든 CRUD 메서드는 테스트 필수")
+    void crud_Operations_Test() {
+        // Create, Read, Update, Delete 모든 동작 테스트
+    }
+}
+``` 
+    }
+}
+``` 

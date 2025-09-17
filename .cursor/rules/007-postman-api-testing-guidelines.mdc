@@ -1,0 +1,873 @@
+# Postman API Testing Guidelines
+
+## Postman API 테스트 규칙
+
+### 기본 원칙
+- **메인 태스크 완료 시 필수**: 하나의 메인 태스크 개발이 완료되면 반드시 Postman Collection 작성
+- **모든 API 테스트**: 태스크별 개발된 모든 API 엔드포인트에 대한 Postman 테스트 포함
+- **Task-Master 연동**: Postman 테스트 작성도 별도 태스크로 관리
+- **문서화 필수**: Collection과 함께 테스트 가이드 문서 작성
+- **⚠️ 인증 토큰 필수**: 모든 API는 JWT 토큰 인증을 먼저 처리해야 함
+
+### 디렉토리 구조
+```
+postman/
+├── guide/
+│   ├── 001-user-api-test-guide.md
+│   ├── 002-car-api-test-guide.md
+│   └── 003-service-api-test-guide.md
+└── collection/
+    ├── 001-user-api-collection.json
+    ├── 002-car-api-collection.json
+    └── 003-service-api-collection.json
+```
+
+### 파일 명명 규칙
+- **가이드 문서**: `{연번}-{도메인명}-api-test-guide.md`
+- **Collection 파일**: `{연번}-{도메인명}-api-collection.json`
+- **연번 형식**: 001, 002, 003... (3자리 숫자 + 하이픈)
+
+## ⚠️ 중요: JWT 인증 토큰 처리 규칙
+
+### 🚨 JWT 토큰 자동 설정 문제 해결 가이드
+
+#### 개발 과정에서 반복 발생하는 문제
+매 개발 단계마다 다음과 같은 JWT 토큰 관련 문제가 발생:
+1. **403 Forbidden 오류**: `Bearer {{auth_token}}`에 값이 없음
+2. **토큰 자동 설정 실패**: 로그인 후에도 환경변수에 토큰이 저장되지 않음
+3. **API 응답 구조 혼동**: `ResponseUtils` 래퍼 vs 직접 반환 구조
+
+#### 근본 원인 분석
+- **AuthController 특이사항**: 로그인 API는 `ResponseUtils.success()` 래퍼를 사용하지 않고 직접 `AuthResponse.Login` 반환
+- **환경변수 vs Collection 변수**: `pm.environment.set()` vs `pm.collectionVariables.set()` 차이
+- **다양한 API 응답 구조**: 개발 단계별로 API 응답 구조가 다를 수 있음
+
+### 403 Forbidden 오류 예방
+모든 Postman Collection 작성 시 다음 규칙을 필수적으로 적용:
+
+#### 1. Collection 구조에 인증 우선 배치
+```json
+{
+  "item": [
+    {
+      "name": "🔐 Authentication (필수)",
+      "description": "모든 테스트 전에 반드시 로그인하세요!",
+      "item": [
+        {
+          "name": "로그인 (JWT 토큰 획득) - 필수!",
+          "description": "⚠️ 이 요청을 먼저 실행해야 다른 API들이 정상 동작합니다!"
+        }
+      ]
+    }
+  ]
+}
+```
+
+#### 2. 자동 JWT 토큰 관리 스크립트
+```javascript
+// Collection Pre-request Script에 필수 포함
+if (!pm.environment.get('base_url')) {
+    pm.environment.set('base_url', 'http://localhost:8080');
+}
+
+// JWT 토큰 확인 (로그인 API 제외)
+const token = pm.environment.get('jwt_token');
+if (!token && pm.info.requestName !== '로그인 (JWT 토큰 획득)') {
+    console.warn('⚠️ JWT 토큰이 없습니다. 먼저 로그인을 실행하세요!');
+}
+```
+
+#### 3. 로그인 API Test Script 표준 (문제 해결 버전)
+
+##### 🔧 범용 로그인 스크립트 (모든 응답 구조 지원)
+```javascript
+// 로그인 성공 시 자동 토큰 저장 - 모든 응답 구조 지원
+pm.test('로그인 성공', function () {
+    pm.response.to.have.status(200);
+});
+
+if (pm.response.code === 200) {
+    const response = pm.response.json();
+    console.log('🔍 로그인 응답 구조 확인:', JSON.stringify(response, null, 2));
+    
+    let accessToken = null;
+    let userInfo = null;
+    
+    // 🎯 Case 1: 직접 AuthResponse.Login 반환 (AuthController 패턴)
+    if (response.accessToken) {
+        accessToken = response.accessToken;
+        userInfo = response.user;
+        console.log('✅ Case 1: 직접 AuthResponse.Login 구조 감지');
+    }
+    // 🎯 Case 2: ResponseUtils.success() 래퍼 구조
+    else if (response.success && response.data && response.data.accessToken) {
+        accessToken = response.data.accessToken;
+        userInfo = response.data.user;
+        console.log('✅ Case 2: ResponseUtils 래퍼 구조 감지');
+    }
+    // 🎯 Case 3: 기타 구조
+    else if (response.token) {
+        accessToken = response.token;
+        userInfo = response.userInfo || response.user;
+        console.log('✅ Case 3: 기타 토큰 구조 감지');
+    }
+    
+    // 🔐 토큰 저장 (Environment와 Collection 변수 동시 설정)
+    if (accessToken) {
+        // 환경 변수에 저장 (기존 Collection과의 호환성)
+        pm.environment.set('jwt_token', accessToken);
+        pm.environment.set('auth_token', accessToken);
+        
+        // Collection 변수에도 저장 (Collection 내부 사용)
+        pm.collectionVariables.set('jwt_token', accessToken);
+        pm.collectionVariables.set('auth_token', accessToken);
+        
+        console.log('✅ JWT 토큰이 저장되었습니다:', accessToken.substring(0, 30) + '...');
+        console.log('🔗 환경변수 확인:', pm.environment.get('jwt_token') ? 'SUCCESS' : 'FAILED');
+        console.log('🔗 Collection변수 확인:', pm.collectionVariables.get('auth_token') ? 'SUCCESS' : 'FAILED');
+        
+        // 👤 사용자 정보 저장
+        if (userInfo) {
+            pm.environment.set('user_id', userInfo.id);
+            pm.environment.set('user_name', userInfo.name);
+            pm.environment.set('user_email', userInfo.email);
+            pm.environment.set('user_role', userInfo.role);
+            
+            pm.collectionVariables.set('user_id', userInfo.id);
+            pm.collectionVariables.set('user_name', userInfo.name);
+            pm.collectionVariables.set('user_email', userInfo.email);
+            
+            console.log('✅ 사용자 정보 저장 완료:');
+            console.log('  - ID:', userInfo.id);
+            console.log('  - 이름:', userInfo.name);
+            console.log('  - 이메일:', userInfo.email);
+            console.log('  - 역할:', userInfo.role);
+        }
+        
+        // 📊 토큰 메타데이터 저장
+        if (response.tokenType) {
+            pm.environment.set('token_type', response.tokenType);
+        }
+        if (response.expiresIn) {
+            pm.environment.set('token_expires_in', response.expiresIn);
+        }
+        
+    } else {
+        console.error('❌ 모든 응답 구조에서 accessToken을 찾을 수 없습니다!');
+        console.error('🔍 지원하는 구조들:');
+        console.error('  1. response.accessToken (직접 AuthResponse)');
+        console.error('  2. response.data.accessToken (ResponseUtils 래퍼)');
+        console.error('  3. response.token (기타)');
+        console.error('🔍 실제 응답 구조:', JSON.stringify(response, null, 2));
+        
+        // 🆘 수동 설정 가이드 출력
+        console.error('🆘 수동 설정 방법:');
+        console.error('  1. 위의 응답에서 토큰 필드를 찾으세요');
+        console.error('  2. Environment > auth_token에 수동으로 입력하세요');
+        console.error('  3. 또는 Collection Variables > auth_token에 입력하세요');
+    }
+} else {
+    console.error('❌ 로그인 실패:', pm.response.code);
+    console.error('❌ 응답 내용:', pm.response.text());
+}
+```
+
+##### 🎯 특정 프로젝트용 로그인 스크립트 (Car Center 전용)
+```javascript
+// Car Center 프로젝트 전용 - AuthController 직접 반환 구조
+if (pm.response.code === 200) {
+    const response = pm.response.json();
+    console.log('로그인 응답:', JSON.stringify(response, null, 2));
+    
+    // AuthController는 직접 AuthResponse.Login을 반환 (ResponseUtils 래퍼 없음)
+    if (response.accessToken) {
+        // 환경변수와 Collection변수에 모두 저장
+        pm.environment.set('jwt_token', response.accessToken);
+        pm.environment.set('auth_token', response.accessToken);
+        pm.collectionVariables.set('auth_token', response.accessToken);
+        pm.collectionVariables.set('jwt_token', response.accessToken);
+        
+        // 사용자 정보 자동 설정
+        if (response.user) {
+            pm.environment.set('user_id', response.user.id);
+            pm.collectionVariables.set('user_id', response.user.id);
+        }
+        
+        console.log('✅ JWT 토큰이 자동으로 설정되었습니다:', response.accessToken.substring(0, 30) + '...');
+        console.log('✅ 사용자 ID가 자동으로 설정되었습니다:', response.user?.id);
+        console.log('사용자명:', response.user?.name);
+        console.log('토큰 타입:', response.tokenType);
+        console.log('만료 시간:', response.expiresIn + '초');
+    } else {
+        console.error('❌ 응답에서 accessToken을 찾을 수 없습니다');
+    }
+} else {
+    console.error('❌ 로그인 실패:', pm.response.code, pm.response.text());
+}
+```
+
+#### 4. 개별 API Pre-request Script 표준
+```javascript
+// 각 API 요청 전 JWT 토큰 확인
+const token = pm.environment.get('jwt_token');
+if (!token) {
+    console.error('❌ JWT 토큰이 없습니다! 먼저 로그인을 실행하세요.');
+    throw new Error('JWT 토큰이 필요합니다. Authentication > 로그인을 먼저 실행하세요.');
+}
+
+// 필요한 경우 다른 환경변수도 확인
+const paymentUuid = pm.environment.get('payment_uuid');
+if (!paymentUuid && pm.request.url.path.includes('{{payment_uuid}}')) {
+    throw new Error('payment_uuid가 없습니다. 먼저 결제를 생성하세요.');
+}
+```
+
+#### 5. Collection Authorization 설정 (문제 해결 버전)
+
+##### 🔧 범용 Authorization 설정
+```json
+{
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{auth_token}}",
+        "type": "string",
+        "description": "JWT 토큰 (로그인 후 자동 설정)"
+      }
+    ]
+  }
+}
+```
+
+##### 🎯 다중 토큰 지원 설정
+```json
+{
+  "variable": [
+    {
+      "key": "auth_token",
+      "value": "",
+      "type": "string",
+      "description": "메인 인증 토큰 (로그인 후 자동 설정)"
+    },
+    {
+      "key": "jwt_token", 
+      "value": "",
+      "type": "string",
+      "description": "JWT 토큰 (호환성을 위한 별칭)"
+    },
+    {
+      "key": "user_id",
+      "value": "",
+      "type": "string", 
+      "description": "로그인한 사용자 ID (자동 설정)"
+    }
+  ]
+}
+```
+
+#### 6. 콜백 API 인증 예외 처리
+```json
+{
+  "request": {
+    "auth": {
+      "type": "noauth"
+    },
+    "description": "🔓 인증 불필요: 토스페이먼츠에서 직접 호출"
+  }
+}
+```
+
+### 환경변수 표준 명명 규칙
+```json
+{
+  "jwt_token": "(자동 설정) 로그인 후 자동으로 설정됨",
+  "base_url": "http://localhost:8080 API 서버 주소",
+  "user_id": "(자동 설정) 로그인한 사용자 ID",
+  "user_name": "(자동 설정) 로그인한 사용자 이름",
+  "payment_uuid": "(자동 설정) 결제 생성 후 자동으로 설정됨",
+  "order_id": "(자동 설정) 결제 생성 후 자동으로 설정됨",
+  "payment_key": "(자동 설정) 결제 승인 후 자동으로 설정됨"
+}
+```
+
+### 테스트 가이드 문서 필수 포함 내용
+```markdown
+## 🚨 중요: JWT 토큰 자동 설정 문제 해결
+
+### 반복 발생하는 문제들
+1. **403 Forbidden 오류**
+   ```json
+   {
+       "status": 403,
+       "error": "Forbidden", 
+       "message": "Access Denied"
+   }
+   ```
+
+2. **Bearer {{auth_token}}에 값이 없는 문제**
+   - 로그인 성공했는데도 토큰이 설정되지 않음
+   - Collection Variables와 Environment Variables 혼동
+
+### 🔧 단계별 해결 방법
+
+#### 1단계: 로그인 실행
+1. 🔐 Authentication (필수) > 로그인 실행
+2. Console에서 다음 메시지 확인:
+   ```
+   ✅ JWT 토큰이 자동으로 설정되었습니다: eyJ0eXAiOiJKV1...
+   ✅ 사용자 ID가 자동으로 설정되었습니다: 13
+   🔗 환경변수 확인: SUCCESS
+   🔗 Collection변수 확인: SUCCESS
+   ```
+
+#### 2단계: 토큰 설정 확인
+- **Collection Variables 확인**: `auth_token` 값 존재 확인
+- **Environment Variables 확인**: `jwt_token` 값 존재 확인
+- **둘 다 확인**: Collection과 Environment 양쪽에 토큰이 저장되어야 함
+
+#### 3단계: 문제 해결
+**문제**: 로그인 성공했는데 토큰이 없음
+**해결**:
+1. Console에서 응답 구조 확인
+2. `response.accessToken` 또는 `response.data.accessToken` 존재 확인
+3. 수동 설정: Variables > `auth_token`에 토큰 복사/붙여넣기
+
+**문제**: API 호출 시 여전히 403 오류
+**해결**:
+1. Collection > Authorization > Bearer Token > {{auth_token}} 확인
+2. 개별 Request에서 "Inherit auth from parent" 설정 확인
+3. Header에 `Authorization: Bearer {{auth_token}}` 수동 추가
+
+### 📋 체크리스트
+- [ ] 로그인 API 실행 성공 (200 OK)
+- [ ] Console에서 "✅ JWT 토큰이 자동으로 설정되었습니다" 메시지 확인
+- [ ] Collection Variables > `auth_token` 값 존재
+- [ ] Environment Variables > `jwt_token` 값 존재  
+- [ ] Collection Authorization 설정: Bearer {{auth_token}}
+- [ ] 첫 번째 API 테스트 성공 (403 오류 없음)
+
+### 🆘 긴급 수동 설정 방법
+토큰 자동 설정이 실패한 경우:
+1. 로그인 API 응답에서 토큰 복사
+2. Variables 탭 > Collection Variables > `auth_token`에 붙여넣기
+3. Variables 탭 > Environment Variables > `jwt_token`에 붙여넣기
+4. API 테스트 재시도
+```
+
+## Postman Collection 작성 가이드
+
+### Collection 구조 설계
+```json
+{
+  "info": {
+    "_postman_id": "car-center-{domain}-api",
+    "name": "Car Center - {Domain} Management API (Step {번호})",
+    "description": "{도메인명} API 테스트 컬렉션 ({n}단계)\n\n## ⚠️ 중요: 인증 토큰 필수\n모든 {도메인명} API는 JWT 토큰이 필요합니다. 반드시 먼저 로그인하여 토큰을 획득하세요!\n\n## 테스트 순서\n1. **로그인하여 JWT 토큰 획득** ← 반드시 먼저 실행!\n2. {도메인} 관련 API 테스트\n\n## 환경 변수\n- base_url: 서버 주소 (예: http://localhost:8080)\n- jwt_token: 인증 토큰 (로그인 후 자동 설정)",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{jwt_token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// 공통 전처리 스크립트",
+          "if (!pm.environment.get('base_url')) {",
+          "    pm.environment.set('base_url', 'http://localhost:8080');",
+          "}",
+          "",
+          "// JWT 토큰 확인",
+          "const token = pm.environment.get('jwt_token');",
+          "if (!token && pm.info.requestName !== '로그인 (JWT 토큰 획득)') {",
+          "    console.warn('⚠️ JWT 토큰이 없습니다. 먼저 로그인을 실행하세요!');",
+          "}"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:8080",
+      "type": "string"
+    }
+  ]
+}
+```
+
+### 폴더별 API 그룹화 (실제 프로젝트 패턴)
+```
+📁 🔐 Authentication (필수)
+  └── 로그인 (JWT 토큰 획득) - 필수!
+  └── 토큰 확인 테스트
+
+📁 💳 {Domain} Management  
+  └── {도메인} 관련 API들
+  
+📁 🔄 {Domain} Callbacks (인증 불필요)
+  └── 외부 시스템 콜백 API들
+
+📁 ⚠️ Error Test Cases
+  └── 인증 없이 API 요청 (401/403 오류)
+  └── 잘못된 데이터 테스트 (400 오류) 
+  └── 존재하지 않는 리소스 (404 오류)
+```
+
+### 환경 변수 설정 (실제 프로젝트 기준)
+```json
+{
+  "environment": {
+    "name": "Car Center - Local",
+    "values": [
+      {
+        "key": "baseUrl",
+        "value": "http://localhost:8080",
+        "enabled": true
+      },
+      {
+        "key": "adminToken",
+        "value": "",
+        "enabled": true
+      },
+      {
+        "key": "customerToken",
+        "value": "",
+        "enabled": true
+      },
+      {
+        "key": "centerManagerToken",
+        "value": "",
+        "enabled": true
+      },
+      {
+        "key": "accessToken",
+        "value": "",
+        "enabled": true
+      },
+      {
+        "key": "reservationId",
+        "value": "",
+        "enabled": true
+      },
+      {
+        "key": "reservationUuid",
+        "value": "",
+        "enabled": true
+      },
+      {
+        "key": "vehicleId",
+        "value": "",
+        "enabled": true
+      },
+      {
+        "key": "vehicleUuid",
+        "value": "",
+        "enabled": true
+      },
+      {
+        "key": "quoteId",
+        "value": "",
+        "enabled": true
+      },
+      {
+        "key": "paymentId",
+        "value": "",
+        "enabled": true
+      },
+      {
+        "key": "reviewId",
+        "value": "",
+        "enabled": true
+      }
+    ]
+  }
+}
+```
+
+## API 테스트 스크립트 작성
+
+### Pre-request Scripts (실제 프로젝트 패턴)
+```javascript
+// 1. 역할별 토큰 확인 (실제 프로젝트 패턴)
+const adminToken = pm.environment.get('adminToken');
+const customerToken = pm.environment.get('customerToken');
+const centerManagerToken = pm.environment.get('centerManagerToken');
+
+// Customer 권한이 필요한 API의 경우
+if (!customerToken) {
+    throw new Error('❌ customerToken이 없습니다. Customer Login을 먼저 실행하세요.');
+}
+console.log('Customer Token 확인됨:', customerToken.substring(0, 50) + '...');
+
+// Admin 권한이 필요한 API의 경우
+if (!adminToken) {
+    throw new Error('❌ adminToken이 없습니다. Admin Login을 먼저 실행하세요.');
+}
+
+// 2. 기존 데이터 정리 (선택적)
+console.log('기존 데이터 확인 및 정리 시도');
+
+// 3. 타임스탬프 및 UUID 생성
+pm.environment.set("timestamp", new Date().getTime());
+pm.environment.set("request_id", pm.variables.replaceIn("{{$randomUUID}}"));
+```
+
+### 테스트 스크립트 (Tests 탭) - 실제 프로젝트 패턴
+```javascript
+// 1. 로그인 성공 테스트 패턴
+pm.test('Admin login successful', function () {
+    pm.expect(pm.response.code).to.equal(200);
+    const response = pm.response.json();
+    console.log('Admin 로그인 응답:', JSON.stringify(response, null, 2));
+    pm.expect(response.accessToken).to.exist;
+    pm.environment.set('adminToken', response.accessToken);
+    console.log('✅ Admin 로그인 성공, 토큰 저장됨:', response.accessToken.substring(0, 50) + '...');
+    console.log('토큰 환경변수 설정 확인:', pm.environment.get('adminToken') ? 'SUCCESS' : 'FAILED');
+});
+
+// 2. 데이터 생성 성공 테스트 패턴
+pm.test('Create operation successful', function () {
+    pm.expect(pm.response.code).to.equal(201);
+    const response = pm.response.json();
+    console.log('생성 응답:', JSON.stringify(response, null, 2));
+    
+    // ID 저장 (UUID와 일반 ID 모두 지원)
+    if (response.id) {
+        pm.environment.set('entityId', response.id);
+        console.log('✅ Entity ID 저장됨:', response.id);
+    }
+    if (response.uuid) {
+        pm.environment.set('entityUuid', response.uuid);
+        console.log('✅ Entity UUID 저장됨:', response.uuid);
+    }
+});
+
+// 3. 목록 조회 테스트 패턴
+pm.test('List retrieval successful', function () {
+    pm.expect(pm.response.code).to.equal(200);
+    const response = pm.response.json();
+    console.log('목록 조회 응답:', JSON.stringify(response, null, 2));
+    
+    pm.expect(response).to.be.an('array');
+    if (response.length > 0) {
+        console.log(`✅ ${response.length}개 항목 조회됨`);
+        // 첫 번째 항목의 ID 저장 (테스트용)
+        if (response[0].id) {
+            pm.environment.set('firstEntityId', response[0].id);
+        }
+    } else {
+        console.log('ℹ️ 조회된 항목 없음');
+    }
+});
+
+// 4. 상세 조회 테스트 패턴
+pm.test('Detail retrieval successful', function () {
+    pm.expect(pm.response.code).to.equal(200);
+    const response = pm.response.json();
+    console.log('상세 조회 응답:', JSON.stringify(response, null, 2));
+    
+    // 필수 필드 검증
+    pm.expect(response).to.have.property('id');
+    pm.expect(response).to.have.property('createdAt');
+    console.log('✅ 상세 정보 조회 성공');
+});
+
+// 5. 업데이트 테스트 패턴
+pm.test('Update operation successful', function () {
+    pm.expect(pm.response.code).to.equal(200);
+    const response = pm.response.json();
+    console.log('업데이트 응답:', JSON.stringify(response, null, 2));
+    console.log('✅ 업데이트 성공');
+});
+
+// 6. 삭제 테스트 패턴
+pm.test('Delete operation successful', function () {
+    if (pm.response.code === 200) {
+        console.log('✅ 삭제 성공');
+    } else if (pm.response.code === 404) {
+        console.log('ℹ️ 삭제할 항목 없음 (정상)');
+    } else {
+        pm.expect.fail(`예상치 못한 응답 코드: ${pm.response.code}`);
+    }
+});
+
+// 7. 에러 케이스 테스트 패턴
+pm.test('Error handling correct', function () {
+    pm.expect(pm.response.code).to.be.oneOf([400, 401, 403, 404, 409]);
+    const response = pm.response.json();
+    console.log('에러 응답:', JSON.stringify(response, null, 2));
+    
+    // 에러 응답 구조 검증
+    pm.expect(response).to.have.property('message');
+    console.log('✅ 에러 응답 구조 올바름');
+});
+```
+
+### 에러 케이스 테스트
+```javascript
+// 400 Bad Request 테스트
+pm.test("Bad Request returns proper error structure", function () {
+    pm.response.to.have.status(400);
+    
+    const responseJson = pm.response.json();
+    pm.expect(responseJson).to.have.property("success", false);
+    pm.expect(responseJson).to.have.property("message");
+    pm.expect(responseJson).to.have.property("errorCode");
+});
+
+// 401 Unauthorized 테스트
+pm.test("Unauthorized access is properly handled", function () {
+    pm.response.to.have.status(401);
+    
+    const responseJson = pm.response.json();
+    pm.expect(responseJson.errorCode).to.eql("UNAUTHORIZED");
+});
+
+// 404 Not Found 테스트
+pm.test("Resource not found returns 404", function () {
+    pm.response.to.have.status(404);
+    
+    const responseJson = pm.response.json();
+    pm.expect(responseJson.errorCode).to.eql("RESOURCE_NOT_FOUND");
+});
+```
+
+## 테스트 시나리오 설계 (실제 프로젝트 기준)
+
+### 1단계: 인증 설정 (Authentication Setup)
+```
+1. Admin Login
+   → POST /api/v1/users/login
+   → adminToken 저장
+   
+2. Customer Login  
+   → POST /api/v1/users/login
+   → customerToken 저장
+   
+3. Center Manager Login
+   → POST /api/v1/users/login
+   → centerManagerToken 저장
+```
+
+### 2단계: 시스템 상태 확인
+```
+1. Health Check
+   → GET /actuator/health
+   → 애플리케이션 상태 확인
+   
+2. 유효성 검증 API
+   → GET /api/v1/users/check-email
+   → GET /api/v1/users/check-phone
+```
+
+### 3단계: 핵심 CRUD 테스트 시나리오
+```
+1. 회원가입 (Customer 생성)
+   → POST /api/v1/users/register
+   → 새 사용자 생성 및 토큰 저장
+   
+2. 프로필 조회
+   → GET /api/v1/users/profile
+   → Authorization: Bearer {{customerToken}}
+   
+3. 프로필 수정
+   → PUT /api/v1/users/profile
+   → 사용자 정보 업데이트
+   
+4. 비밀번호 변경
+   → PUT /api/v1/users/password
+   → 보안 정보 업데이트
+
+5. 고급 기능 테스트
+   → POST /api/v1/users/verify-phone/send
+   → POST /api/v1/users/verify-phone
+   → POST /api/v1/users/social-login
+```
+
+### 4단계: 실제 비즈니스 플로우 테스트
+```
+Domain별 실제 시나리오 (예: 차량 관리)
+1. 차량 등록
+   → POST /api/v1/vehicles/register
+   → vehicleId, vehicleUuid 저장
+   
+2. 차량 목록 조회
+   → GET /api/v1/vehicles
+   → 페이징 및 필터링 테스트
+   
+3. 차량 상세 조회
+   → GET /api/v1/vehicles/{vehicleUuid}
+   
+4. 차량 정보 수정
+   → PUT /api/v1/vehicles/{vehicleUuid}
+   
+5. 예약 생성 (차량 기반)
+   → POST /api/v1/reservations
+   → reservationId, reservationUuid 저장
+```
+
+### 5단계: 에러 케이스 및 엣지 케이스 테스트
+```
+1. 권한 없는 접근 테스트
+   → Authorization 헤더 없이 API 호출
+   → 401 Unauthorized 확인
+   
+2. 잘못된 데이터 테스트
+   → 유효하지 않은 JSON 전송
+   → 400 Bad Request 확인
+   
+3. 존재하지 않는 리소스 테스트
+   → GET /api/v1/users/99999999
+   → 404 Not Found 확인
+   
+4. 중복 데이터 테스트
+   → 동일한 이메일로 재가입 시도
+   → 409 Conflict 확인
+```
+
+## Collection Runner 활용
+
+### 테스트 자동화 설정 (실제 프로젝트 데이터)
+```csv
+# 사용자 테스트 데이터 (user-test-data.csv)
+email,password,name,phone,expectedStatus
+john.doe@email.com,Test123!@#,John Doe,010-1234-5678,200
+mike.wilson@email.com,Test123!@#,Mike Wilson,010-2345-6789,200
+admin@carcare.com,Test123!@#,Admin User,010-0000-0000,200
+owner1@quicklube.com,Test123!@#,QuickLube Owner,010-1111-1111,200
+invalid@,weak,Invalid User,invalid-phone,400
+```
+
+```csv
+# 차량 테스트 데이터 (vehicle-test-data.csv)
+licensePlate,make,model,year,expectedStatus
+12가3456,현대,소나타,2020,201
+34나5678,기아,K5,2021,201
+56다7890,BMW,520i,2019,201
+invalid-plate,InvalidMake,,0,400
+```
+
+### Newman CLI를 통한 자동화 (실제 프로젝트 패턴)
+```bash
+# 전체 Collection 실행 (순서대로)
+newman run postman/collection/001-user-api-collection.json \
+  -e postman/environment/local.json \
+  -d postman/data/user-test-data.csv \
+  --reporters cli,html,json \
+  --reporter-html-export reports/user-api-report.html \
+  --reporter-json-export reports/user-api-report.json
+
+# 인증 설정만 실행 (다른 테스트 전 준비)
+newman run postman/collection/002-vehicle-api-collection.json \
+  --folder "0. Authentication Setup" \
+  -e postman/environment/local.json
+
+# 특정 도메인 전체 플로우 실행
+newman run postman/collection/003-reservation-api-collection.json \
+  -e postman/environment/local.json \
+  --delay-request 1000 \
+  --timeout-request 30000
+
+# CI/CD에서 사용할 병렬 실행
+newman run postman/collection/001-user-api-collection.json -e postman/environment/ci.json &
+newman run postman/collection/002-vehicle-api-collection.json -e postman/environment/ci.json &
+wait
+```
+
+## 테스트 가이드 문서 작성 규칙
+
+### 가이드 문서 구조
+```markdown
+# {도메인명} API 테스트 가이드
+
+## 1. 사전 준비사항
+- 애플리케이션 실행 상태 확인
+- 데이터베이스 연결 상태 확인
+- 테스트 데이터 준비
+
+## 2. Collection 실행 순서
+1. 환경 변수 설정
+2. Authentication 폴더 실행
+3. CRUD 테스트 실행
+4. Edge Case 테스트 실행
+
+## 3. 테스트 데이터
+- 테스트용 사용자 계정 정보
+- 샘플 데이터 생성 방법
+- 초기화 스크립트
+
+## 4. 예상 결과
+- 성공 케이스별 응답 예시
+- 실패 케이스별 에러 응답
+- 성능 벤치마크
+
+## 5. 문제 해결
+- 자주 발생하는 오류와 해결방법
+- 디버깅 팁
+```
+
+## Task-Master 연동 프로세스
+
+### Postman 테스트 태스크 생성
+1. **메인 태스크 완료 확인**: 개발 완료된 API 도메인 확인
+2. **테스트 태스크 생성**: task-master MCP로 Postman 테스트 태스크 생성
+3. **Collection 작성**: Postman Collection 및 테스트 스크립트 작성
+4. **가이드 문서 작성**: 테스트 실행 가이드 문서 작성
+5. **테스트 실행 및 검증**: 모든 API 테스트 실행 및 결과 확인
+6. **태스크 완료**: task-master에 완료 상태 업데이트
+
+### 체크리스트 (실제 프로젝트 기준)
+- [ ] 메인 개발 태스크 완료 확인
+- [ ] Postman Collection 태스크 생성 (task-master MCP)
+- [ ] Collection 파일명 규칙 준수 (`{연번}-{도메인명}-api-collection.json`)
+
+#### 🚨 JWT 토큰 문제 예방 체크리스트 (필수)
+- [ ] **범용 로그인 스크립트 적용**: 모든 응답 구조 지원하는 스크립트 사용
+- [ ] **다중 변수 저장**: Environment와 Collection 변수에 동시 저장
+- [ ] **로그인 테스트 실행**: Console에서 "✅ JWT 토큰이 자동으로 설정되었습니다" 확인
+- [ ] **토큰 설정 검증**: `auth_token`과 `jwt_token` 양쪽 변수 값 존재 확인
+- [ ] **Authorization 설정**: Collection > Auth > Bearer {{auth_token}} 설정
+- [ ] **첫 API 테스트**: 403 오류 없이 정상 응답 확인
+- [ ] **긴급 수동 설정 가이드**: 문서에 수동 설정 방법 포함
+
+#### 📋 구조 및 스크립트 체크리스트
+- [ ] **필수 인증 설정**: Admin, Customer, Center Manager 로그인 포함
+- [ ] **5단계 구조** 완성:
+  - [ ] 0. Authentication Setup (JWT 토큰 자동 설정 포함)
+  - [ ] 1. Health Check & Validation  
+  - [ ] 2. Core CRUD Operations
+  - [ ] 3. Advanced Features
+  - [ ] 4. Business Flow Tests
+  - [ ] 5. Error Cases & Edge Tests
+- [ ] **실제 프로젝트 환경변수** 설정:
+  - [ ] baseUrl, auth_token, jwt_token (토큰 이중 저장)
+  - [ ] user_id (자동 설정), adminToken, customerToken, centerManagerToken
+  - [ ] 도메인별 ID/UUID 변수 (vehicleId, reservationId 등)
+- [ ] **로그 기반 테스트 스크립트** 작성:
+  - [ ] 성공 시: `✅ 메시지` 패턴
+  - [ ] 정보 제공: `ℹ️ 메시지` 패턴  
+  - [ ] 에러 시: `❌ 메시지` 패턴
+  - [ ] 토큰 설정 확인: `🔗 환경변수 확인: SUCCESS/FAILED` 패턴
+
+#### 📝 문서 및 실행 체크리스트  
+- [ ] **자동화 데이터 파일** 준비 (CSV)
+- [ ] **테스트 가이드 문서** 작성 (`{연번}-{도메인명}-api-test-guide.md`)
+  - [ ] JWT 토큰 문제 해결 섹션 포함
+  - [ ] 단계별 해결 방법 포함
+  - [ ] 긴급 수동 설정 방법 포함
+- [ ] **Collection Runner** 전체 테스트 실행
+- [ ] **Newman CLI** 자동화 스크립트 작성
+- [ ] 모든 테스트 통과 확인 (로그 확인 포함)
+- [ ] task-master에 완료 상태 업데이트 

@@ -1,0 +1,193 @@
+# JSON 파싱 및 날짜/시간 처리 가이드라인
+
+## 🚨 중요: LocalDateTime JSON 파싱 오류 방지
+
+### 문제 사례
+다음과 같은 JSON 파싱 오류가 자주 발생합니다:
+```
+필드 'scheduledDate'의 값 '2025-08-14T01:00:00.000Z'는 LocalDateTime 타입으로 변환할 수 없습니다.
+```
+
+### 해결 방법
+
+#### 1. DTO에서 LocalDateTime 필드 설정 (권장)
+```java
+// ❌ 잘못된 방법 - 너무 엄격한 형식
+@JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss")
+private LocalDateTime scheduledDate;
+
+// ✅ 올바른 방법 - @JsonFormat 제거하고 기본 파서 사용
+@NotNull(message = "예약 일시는 필수입니다")
+@Future(message = "예약 일시는 현재 시간보다 이후여야 합니다")
+@Schema(description = "예약 일시", example = "2024-12-25T14:30:00")
+private LocalDateTime scheduledDate;
+
+// ✅ 대안: 유연한 형식 지원
+@JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss[.SSS][XXX][X]")
+private LocalDateTime scheduledDate;
+```
+
+#### 2. Jackson 설정 (application.yml)
+```yaml
+spring:
+  jackson:
+    date-format: yyyy-MM-dd'T'HH:mm:ss
+    time-zone: Asia/Seoul
+    serialization:
+      write-dates-as-timestamps: false
+    deserialization:
+      adjust-dates-to-context-time-zone: false
+```
+
+#### 3. 글로벌 Jackson 설정
+```java
+@Configuration
+public class JacksonConfig {
+    
+    @Bean
+    @Primary
+    public ObjectMapper objectMapper() {
+        ObjectMapper mapper = new ObjectMapper();
+        mapper.registerModule(new JavaTimeModule());
+        mapper.disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+        mapper.setDateFormat(new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss"));
+        return mapper;
+    }
+}
+```
+
+## 📋 DTO 필드명 규칙
+
+### 예약(Reservation) API 표준 필드명
+```java
+// ✅ 올바른 필드명
+{
+    "vehicleId": 1,                    // Long (차량 ID)
+    "serviceCenterId": 1,             // Long (정비소 ID)  
+    "serviceTypeId": 1,               // Long (서비스 유형 ID)
+    "scheduledDate": "2024-12-25T14:30:00", // LocalDateTime
+    "estimatedDuration": 120,         // Integer (분 단위)
+    "customerNotes": "고객 요청사항"   // String
+}
+
+// ❌ 잘못된 필드명 (사용 금지)
+{
+    "vehicleUuid": "uuid-string",     // 차량 UUID 대신 vehicleId 사용
+    "reservationDateTime": "...",     // scheduledDate 사용
+    "description": "..."              // customerNotes 사용
+}
+```
+
+### 사용자(User) API 표준 필드명
+```java
+{
+    "email": "user@example.com",
+    "password": "password123",
+    "name": "홍길동",
+    "phoneNumber": "010-1234-5678",
+    "role": "CUSTOMER"  // CUSTOMER, CENTER_MANAGER, SYSTEM_ADMIN
+}
+```
+
+## 🗓️ 날짜/시간 형식 표준
+
+### 지원되는 형식
+1. **기본 형식**: `"2024-12-25T14:30:00"`
+2. **밀리초 포함**: `"2024-12-25T14:30:00.123"`
+3. **ISO 8601 UTC**: `"2025-08-14T01:00:00.000Z"`
+4. **타임존 포함**: `"2024-12-25T14:30:00+09:00"`
+
+### 응답에서 사용하는 형식
+```java
+// 요청/응답용 (사용자 친화적)
+@JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss")
+private LocalDateTime scheduledDate;
+
+// 로그/메타데이터용 (상세 정보)
+@JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
+private LocalDateTime createdAt;
+```
+
+## 🔧 Enum 타입 처리
+
+### MyBatis에서 Enum 사용
+```java
+// ✅ 올바른 방법
+<result property="currentStatus" column="current_status" 
+        javaType="com.carcare.domain.service.entity.ServiceCenterOperatingHours$OperatingStatus"/>
+
+// ❌ 잘못된 방법 - 다른 Enum 타입 참조
+<result property="currentStatus" column="current_status" 
+        javaType="com.carcare.domain.service.entity.ServiceCenter$VerificationStatus"/>
+```
+
+### 데이터베이스 제약조건과 Java Enum 일치
+```sql
+-- 데이터베이스 제약조건
+CHECK (current_status IN ('OPEN', 'CLOSED', 'BREAK_TIME', 'HOLIDAY', 'TEMPORARILY_CLOSED', 'UNKNOWN'))
+
+-- Java Enum과 일치해야 함
+public enum OperatingStatus {
+    OPEN, CLOSED, BREAK_TIME, HOLIDAY, TEMPORARILY_CLOSED, UNKNOWN
+}
+```
+
+## 🚀 API 테스트 시 주의사항
+
+### Postman 환경 변수 설정
+```json
+{
+    "vehicle_id": 1,              // vehicleUuid가 아닌 vehicle_id 사용
+    "service_center_id": 1,
+    "service_type_id": 1,
+    "reservation_datetime": "2024-12-25T14:30:00"  // ISO 형식 사용
+}
+```
+
+### 날짜 생성 스크립트 (Postman Pre-request)
+```javascript
+// 내일 날짜 생성
+const tomorrow = new Date();
+tomorrow.setDate(tomorrow.getDate() + 1);
+tomorrow.setHours(10, 0, 0, 0);
+
+// ISO 형식으로 변환 (타임존 제거)
+const reservationDateTime = tomorrow.toISOString().slice(0, 19);
+pm.environment.set('reservation_datetime', reservationDateTime);
+```
+
+## 📝 체크리스트
+
+### DTO 작성 시
+- [ ] LocalDateTime 필드에 `@JsonFormat` 사용 지양
+- [ ] 필드명이 API 표준과 일치하는가?
+- [ ] Validation 어노테이션이 올바른가?
+- [ ] Swagger 문서화가 되어 있는가?
+
+### MyBatis 매퍼 작성 시
+- [ ] Enum 타입이 정확히 매핑되어 있는가?
+- [ ] TIMESTAMP 타입을 CAST로 변환하고 있는가?
+- [ ] JSON 컬럼이 올바른 데이터베이스 컬럼에 매핑되어 있는가?
+
+### API 테스트 시
+- [ ] 환경 변수명이 표준과 일치하는가?
+- [ ] 날짜 형식이 올바른가?
+- [ ] 필수 필드가 모두 포함되어 있는가?
+- [ ] 권한 설정이 올바른가? (public vs authenticated)
+
+## 🔍 디버깅 팁
+
+### JSON 파싱 오류 시 확인사항
+1. DTO 필드명과 JSON 키가 일치하는지 확인
+2. LocalDateTime 형식이 지원되는 형식인지 확인
+3. Jackson 설정이 올바른지 확인
+4. Enum 값이 데이터베이스 제약조건과 일치하는지 확인
+
+### 자주 발생하는 오류 패턴
+- `vehicleUuid` → `vehicleId` 필드명 불일치
+- `reservationDateTime` → `scheduledDate` 필드명 불일치  
+- `description` → `customerNotes` 필드명 불일치
+- ISO 8601 형식의 타임존 정보로 인한 파싱 실패
+- MyBatis에서 잘못된 Enum 타입 참조
+
+이 가이드라인을 따르면 JSON 파싱 오류를 사전에 방지할 수 있습니다.

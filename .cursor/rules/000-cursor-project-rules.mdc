@@ -1,0 +1,262 @@
+---
+alwaysApply: true
+---
+# Car Center 프로젝트 개발 규칙
+
+이 문서는 Car Center 프로젝트 개발 시 반드시 준수해야 하는 핵심 규칙들을 정의합니다.
+
+## 📋 프로젝트 구조
+
+- **메인 애플리케이션**: [CarCenterApplication.java](mdc:src/main/java/com/carcare/CarCenterApplication.java)
+- **설정 파일**: 
+  - 개발 환경: [application-dev.yml](mdc:src/main/resources/application-dev.yml)
+  - 로컬 환경: [application-local.yml](mdc:src/main/resources/application-local.yml)
+  - 운영 환경: [application-prod.yml](mdc:src/main/resources/application-prod.yml)
+
+## 🗄️ 데이터베이스 관리 규칙
+
+### ⚠️ 중요: PostgreSQL MCP 필수 사용
+**반드시 DB 확인은 postgres MCP를 활용해서 실제 DB 서버의 정보를 확인하세요.**
+
+- 데이터베이스 상태 확인, 테이블 구조 조회, 데이터 검증 등 모든 DB 관련 작업은 `mcp_postgres_query` 도구를 사용
+- 개발 중 DB 스키마 변경사항이나 데이터 확인이 필요할 때 항상 실제 PostgreSQL 서버에서 확인
+- **만약 postgres MCP가 동작하지 않으면 즉시 사용자에게 확인을 요청할 것**
+
+### 데이터베이스 설정
+- **개발 DB**: `jdbc:postgresql://192.168.56.40:5432/carcare_dev`
+- **사용자**: `postgres`
+- **MyBatis 매퍼**: [src/main/resources/mybatis/mapper/](mdc:src/main/resources/mybatis/mapper/)
+
+## 🏗️ 아키텍처 패턴
+
+### 도메인 기반 패키지 구조
+```
+src/main/java/com/carcare/domain/
+├── auth/          # 인증 시스템
+├── vehicle/       # 차량 관리
+├── service/       # 정비소 관리
+├── reservation/   # 예약 시스템
+├── quote/         # 견적 시스템
+├── payment/       # 결제 시스템
+├── notification/  # 알림 시스템
+├── review/        # 리뷰 시스템
+└── user/          # 사용자 관리
+```
+
+### 레이어 구조
+각 도메인은 다음 레이어로 구성:
+- **Controller**: REST API 엔드포인트
+- **Service**: 비즈니스 로직
+- **Repository**: 데이터 접근 (MyBatis)
+- **Entity**: 도메인 엔티티
+- **DTO**: 데이터 전송 객체
+
+## 🔧 기술 스택
+
+- **프레임워크**: Spring Boot 3.x
+- **데이터베이스**: PostgreSQL + MyBatis
+- **보안**: Spring Security + JWT
+- **API 문서**: Swagger/OpenAPI 3.0
+- **빌드 도구**: Gradle
+
+## 📝 코딩 컨벤션
+
+### API 응답 형식
+- 모든 API는 [ApiResponse](mdc:src/main/java/com/carcare/common/dto/ApiResponse.java) 형태로 응답
+- [ResponseUtils](mdc:src/main/java/com/carcare/common/util/ResponseUtils.java)를 사용하여 일관된 응답 생성
+
+### 예외 처리
+- 비즈니스 예외는 [BusinessException](mdc:src/main/java/com/carcare/common/exception/BusinessException.java) 상속
+- [GlobalExceptionHandler](mdc:src/main/java/com/carcare/common/exception/GlobalExceptionHandler.java)에서 전역 예외 처리
+
+### 보안
+- JWT 토큰 기반 인증: [JwtUtil](mdc:src/main/java/com/carcare/common/util/JwtUtil.java)
+- 인증 필터: [JwtAuthenticationFilter](mdc:src/main/java/com/carcare/config/JwtAuthenticationFilter.java)
+
+## 🧪 테스트 규칙
+
+- 단위 테스트 작성 필수
+- 통합 테스트에서 실제 DB 연동 확인
+- API 테스트는 Postman 컬렉션 활용: [postman/](mdc:postman/)
+
+## 📚 문서화
+
+- API 문서: Swagger UI 자동 생성
+- 개발 가이드: [REQ/car_center_requirements.md](mdc:REQ/car_center_requirements.md)
+- PRD 문서: [PRD/car-center-prd.md](mdc:PRD/car-center-prd.md)
+
+## ⚡ 성능 최적화
+
+- 데이터베이스 연결 풀링 (HikariCP)
+- Redis 캐싱 활용
+- 페이징 처리 필수 (대용량 데이터)
+
+## 🔐 보안 요구사항
+
+- HTTPS 필수 (운영 환경)
+- SQL Injection 방지 (MyBatis PreparedStatement)
+- XSS 방지
+- CSRF 토큰 검증
+- 민감 정보 암호화 저장
+
+## 🚫 컴파일 오류 예방 개발 규칙
+
+### 코드 작성 시 필수 확인사항
+
+#### 1. 의존성 관리 원칙
+**새로운 기능 개발 전 반드시 확인**:
+- 사용할 라이브러리/프레임워크가 `build.gradle`에 정의되어 있는지 확인
+- Spring 관련 기능 사용 시 해당 어노테이션이 메인 클래스에 활성화되어 있는지 확인
+- 버전 호환성 검증 (Spring Boot 3.x와 호환되는 버전인지)
+
+```gradle
+// 자주 사용되는 의존성들은 미리 추가
+implementation 'org.springframework.retry:spring-retry'
+implementation 'org.springframework:spring-aspects'
+implementation 'org.apache.httpcomponents.client5:httpclient5'
+```
+
+#### 2. Java 문법 준수
+**Exception 처리 시**:
+- Java는 Union Type (|)을 지원하지 않음 → 공통 부모 클래스 사용
+- try-catch에서 여러 예외 처리 시 공통 부모 예외 클래스 활용
+
+**올바른 예외 처리 패턴**:
+```java
+// 좋은 예
+try {
+    // 코드
+} catch (RestClientResponseException e) {  // 공통 부모 클래스
+    handleHttpError(e);
+}
+
+// 피해야 할 예
+// catch (HttpClientErrorException | HttpServerErrorException e) // 문법 오류
+```
+
+#### 3. Spring Boot 패턴 준수
+**API 응답 생성 시**:
+- `ResponseUtils.success(message, data)` 순서 준수
+- Custom Exception 생성 시 부모 클래스 생성자 시그니처 확인
+
+**Configuration 클래스 작성 시**:
+- `@Configuration` 어노테이션 필수
+- Bean 생성 메서드에 `@Bean` 어노테이션 필수
+- 순환 참조 방지를 위한 의존성 구조 설계
+
+#### 4. 메인 애플리케이션 클래스 관리
+**새로운 Spring 기능 사용 시 필수 추가**:
+```java
+@SpringBootApplication
+@EnableRetry        // Spring Retry 사용 시
+@EnableAsync        // 비동기 처리 사용 시
+@EnableScheduling   // 스케줄링 사용 시
+@EnableJpaAuditing  // JPA Auditing 사용 시
+public class CarCenterApplication {
+    public static void main(String[] args) {
+        SpringApplication.run(CarCenterApplication.class, args);
+    }
+}
+```
+
+### 개발 전 체크리스트
+
+#### 새로운 도메인/기능 개발 시
+- [ ] 필요한 의존성이 `build.gradle`에 이미 존재하거나 추가 계획이 있는가?
+- [ ] 사용할 Spring 기능의 Enable 어노테이션이 메인 클래스에 있는가?
+- [ ] Custom Exception을 만들 경우 기존 `BusinessException` 구조를 따르는가?
+- [ ] API 컨트롤러 메서드에서 `ResponseUtils.success(message, data)` 순서로 호출하는가?
+- [ ] MyBatis 매퍼 인터페이스와 XML 파일 경로가 일치하는가?
+
+#### 외부 API 연동 시
+- [ ] RestTemplate Bean이 이미 정의되어 있는가?
+- [ ] HTTP Client 의존성(httpclient5)이 추가되어 있는가?
+- [ ] 연결 타임아웃 및 읽기 타임아웃이 설정되어 있는가?
+- [ ] Exception 처리에서 공통 부모 클래스(RestClientResponseException) 사용하는가?
+
+#### 비동기/재시도 로직 구현 시
+- [ ] `@EnableAsync`, `@EnableRetry` 어노테이션이 메인 클래스에 있는가?
+- [ ] spring-retry, spring-aspects 의존성이 추가되어 있는가?
+- [ ] `@Async` 메서드가 public이고 같은 클래스 내에서 호출하지 않는가?
+
+### 코드 작성 표준 패턴
+
+#### 1. DTO 클래스 작성
+```java
+@Data
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
+public class SampleDto {
+    // 필드 정의
+}
+```
+
+#### 2. Entity 클래스 작성
+```java
+@Data
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
+public class SampleEntity {
+    // 필드 정의
+    // Enum은 내부 클래스로 정의
+}
+```
+
+#### 3. Custom Exception 작성
+```java
+public class SampleException extends BusinessException {
+    public SampleException(String message) {
+        super(message);
+    }
+    
+    public SampleException(String message, Throwable cause) {
+        super(message, cause);
+    }
+}
+```
+
+#### 4. Controller 메서드 작성
+```java
+@PostMapping
+public ResponseEntity<ApiResponse<ResponseDto>> createSample(@RequestBody RequestDto request) {
+    ResponseDto response = sampleService.create(request);
+    return ResponseUtils.success("생성 성공", response);  // message, data 순서
+}
+```
+
+이 규칙들을 준수하면 컴파일 오류 없이 안정적인 개발이 가능합니다.
+
+## 📦 관련 상세 가이드라인
+
+프로젝트 개발 시 다음 상세 가이드라인들을 함께 참조하세요:
+
+### 🚨 필수 참조
+- **[JSON 파싱 및 날짜/시간 처리](mdc:009-json-datetime-parsing-guidelines.mdc)**: LocalDateTime JSON 파싱 오류 방지, 표준 필드명 규칙
+- **[RESTful API 가이드라인](mdc:002-restful-api-guidelines.mdc)**: API 설계 원칙, JWT 인증, 응답 형식
+- **[MyBatis 데이터베이스 가이드라인](mdc:003-mybatis-database-guidelines.mdc)**: 매퍼 작성법, SQL 쿼리 규칙
+
+### 🔧 개발 지원
+- **[Spring Boot 프로젝트 설정](mdc:001-spring-boot-project-setup.mdc)**: 프로젝트 초기 설정
+- **[코드 스타일 규칙](mdc:004-code-style-conventions.mdc)**: 네이밍, 포맷팅 규칙
+- **[테스트 및 배포](mdc:005-testing-deployment-guidelines.mdc)**: 테스트 작성법, 배포 절차
+- **[데이터베이스 개발](mdc:006-database-development-rules.mdc)**: DB 스키마, 마이그레이션
+- **[Postman API 테스트](mdc:007-postman-api-testing-guidelines.mdc)**: API 테스트 방법
+- **[Swagger 문서화](mdc:008-swagger-api-documentation.mdc)**: API 문서화 규칙
+
+## ⚡ 빠른 문제 해결
+
+### JSON 파싱 오류가 발생했을 때
+1. **필드명 확인**: `vehicleId`, `scheduledDate`, `customerNotes` 사용 
+2. **LocalDateTime 처리**: `@JsonFormat` 제거하고 기본 파서 사용
+3. **상세 가이드**: [009-json-datetime-parsing-guidelines.mdc](mdc:009-json-datetime-parsing-guidelines.mdc) 참조
+
+### MyBatis 매핑 오류가 발생했을 때
+1. **Enum 타입 확인**: `javaType` 정확히 지정
+2. **TIMESTAMP 캐스팅**: PostgreSQL의 `TIMESTAMPTZ`는 `CAST` 사용
+3. **상세 가이드**: [003-mybatis-database-guidelines.mdc](mdc:003-mybatis-database-guidelines.mdc) 참조
+
+이 규칙들은 프로젝트의 일관성과 품질을 보장하기 위해 모든 개발자가 준수해야 합니다.
+
+---

@@ -1,0 +1,26 @@
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  annotations:    
+    nginx.ingress.kubernetes.io/ssl-redirect: "false"
+    nginx.ingress.kubernetes.io/enable-cors: "true"
+    nginx.ingress.kubernetes.io/client-max-body-size: 10m
+    nginx.ingress.kubernetes.io/proxy-body-size: 10m
+  labels:
+    app: car-center-backend
+  name: car-center-backend
+  namespace: devlab-backend
+spec:
+  ingressClassName: nginx
+  rules:
+  - host: backend.carcare.com
+    http:
+      paths:
+      - backend:
+          service:
+            name: car-center-service
+            port:
+              number: 8080
+        path: /
+        pathType: Prefix

@@ -1,0 +1,222 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: car-center-config
+  namespace: devlab-backend
+  labels:
+    app: car-center-backend
+    environment: prod
+data:
+  # Spring Profile
+  SPRING_PROFILES_ACTIVE: "prod"
+  
+  # Database Configuration
+  DB_HOST: "skax-dev-db1.postgres.database.azure.com"
+  DB_PORT: "5432"
+  DB_NAME: "carcare_dev"
+  DB_USERNAME: "dba01"
+  
+  # Redis Configuration (비활성화)
+  REDIS_ENABLED: "false"
+  REDIS_HOST: "localhost"
+  REDIS_PORT: "6379"
+  
+  # Mail Configuration (비활성화)
+  MAIL_HOST: "smtp.gmail.com"
+  MAIL_PORT: "587"
+  MAIL_FROM: "noreply@carcare.com"
+  MAIL_ENABLED: "false"
+  
+  # Application Configuration
+  APP_ENVIRONMENT: "prod"
+  APP_DEBUG: "false"
+  
+  # JWT Configuration
+  JWT_ISSUER: "carcare-prod-api"
+  JWT_AUDIENCE: "carcare-prod-client"
+  JWT_ACCESS_TOKEN_EXPIRATION: "1800000"
+  JWT_REFRESH_TOKEN_EXPIRATION: "604800000"
+  
+  # CORS Configuration
+  CORS_ALLOWED_ORIGINS: "https://carcare.com,https://www.carcare.com,https://api.carcare.com"
+  
+  # Toss Payments Configuration (비활성화)
+  TOSS_ENABLED: "false"
+  TOSS_BASE_URL: "https://api.tosspayments.com"
+  TOSS_SUCCESS_URL: "https://api.carcare.com/api/v1/payments/success"
+  TOSS_FAIL_URL: "https://api.carcare.com/api/v1/payments/fail"
+  TOSS_TIMEOUT: "30"
+  TOSS_RETRY_COUNT: "3"
+  TOSS_TEST_MODE: "true"
+  
+  # NCP SMS Configuration (비활성화)
+  NCP_SMS_API_URL: "https://sens.apigw.ntruss.com"
+  NCP_SMS_ENABLED: "false"
+  
+  # Logging Configuration
+  LOG_LEVEL_ROOT: "INFO"
+  LOG_LEVEL_CARCARE: "INFO"
+  LOG_FILE_NAME: "/app/logs/car-center-prod.log"
+  LOG_FILE_MAX_SIZE: "200MB"
+  LOG_FILE_MAX_HISTORY: "60"
+
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: car-center-application-yaml
+  namespace: default
+  labels:
+    app: car-center
+    environment: prod
+data:
+  application-prod.yml: |
+    # Production Environment Configuration for Kubernetes
+    spring:
+      datasource:
+        driver-class-name: org.postgresql.Driver
+        url: jdbc:postgresql://${DB_HOST}:${DB_PORT}/${DB_NAME}
+        username: ${DB_USERNAME}
+        password: ${DB_PASSWORD}
+        hikari:
+          maximum-pool-size: 20
+          minimum-idle: 10
+          idle-timeout: 300000
+          connection-timeout: 20000
+          max-lifetime: 1200000
+          leak-detection-threshold: 60000
+
+      jpa:
+        hibernate:
+          ddl-auto: none
+        show-sql: false
+
+      flyway:
+        enabled: false
+
+      # Redis 비활성화 - 설정은 유지하되 연결하지 않음
+      data:
+        redis:
+          enabled: ${REDIS_ENABLED:false}
+          host: ${REDIS_HOST:localhost}
+          port: ${REDIS_PORT:6379}
+          password: ${REDIS_PASSWORD:}
+          timeout: 2000ms
+          lettuce:
+            pool:
+              max-active: 8
+              max-idle: 8
+              min-idle: 0
+              max-wait: -1ms
+
+      jackson:
+        serialization:
+          write-dates-as-timestamps: false
+          fail-on-empty-beans: false
+        deserialization:
+          fail-on-unknown-properties: false
+          accept-single-value-as-array: true
+        time-zone: Asia/Seoul
+        date-format: yyyy-MM-dd'T'HH:mm:ss
+        default-property-inclusion: NON_NULL
+
+      mail:
+        host: ${MAIL_HOST}
+        port: ${MAIL_PORT}
+        username: ${MAIL_USERNAME}
+        password: ${MAIL_PASSWORD}
+        from: ${MAIL_FROM}
+        enabled: ${MAIL_ENABLED}
+        properties:
+          mail:
+            smtp:
+              auth: true
+              starttls:
+                enable: true
+              ssl:
+                trust: smtp.gmail.com
+
+    mybatis:
+      mapper-locations: classpath:mybatis/mapper/**/*.xml
+      type-aliases-package: com.carcare.domain.*.entity
+      configuration:
+        map-underscore-to-camel-case: true
+        cache-enabled: true
+        lazy-loading-enabled: true
+        use-generated-keys: true
+        default-executor-type: simple
+        log-impl: org.apache.ibatis.logging.slf4j.Slf4jImpl
+
+    logging:
+      level:
+        root: ${LOG_LEVEL_ROOT}
+        com.carcare: ${LOG_LEVEL_CARCARE}
+        org.springframework.security: WARN
+        org.mybatis: WARN
+        com.zaxxer.hikari: WARN
+        org.flywaydb: WARN
+      pattern:
+        console: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level %logger{36} - %msg%n"
+        file: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level %logger{36} - %msg%n"
+      file:
+        name: ${LOG_FILE_NAME}
+        max-size: ${LOG_FILE_MAX_SIZE}
+        max-history: ${LOG_FILE_MAX_HISTORY}
+
+    management:
+      endpoints:
+        web:
+          exposure:
+            include: "health,info,metrics,prometheus"
+      endpoint:
+        health:
+          show-details: when-authorized
+        metrics:
+          enabled: true
+        prometheus:
+          enabled: true
+      metrics:
+        export:
+          prometheus:
+            enabled: true
+
+    app:
+      environment: ${APP_ENVIRONMENT}
+      debug: ${APP_DEBUG}
+      cors:
+        allowed-origins: ${CORS_ALLOWED_ORIGINS}
+      jwt:
+        secret: ${JWT_SECRET}
+        access-token-expiration: ${JWT_ACCESS_TOKEN_EXPIRATION}
+        refresh-token-expiration: ${JWT_REFRESH_TOKEN_EXPIRATION}
+        issuer: ${JWT_ISSUER}
+        audience: ${JWT_AUDIENCE}
+
+            toss:
+          payments:
+            enabled: ${TOSS_ENABLED:false}
+            secret-key: ${TOSS_SECRET_KEY:disabled}
+            client-key: ${TOSS_CLIENT_KEY:disabled}
+            base-url: ${TOSS_BASE_URL}
+            success-url: ${TOSS_SUCCESS_URL}
+            fail-url: ${TOSS_FAIL_URL}
+            webhook-secret: ${TOSS_WEBHOOK_SECRET:disabled}
+            timeout: ${TOSS_TIMEOUT}
+            retry-count: ${TOSS_RETRY_COUNT}
+            test-mode: ${TOSS_TEST_MODE:true}
+
+            ncp:
+          sms:
+            enabled: ${NCP_SMS_ENABLED:false}
+            access-key: ${NCP_ACCESS_KEY:disabled}
+            secret-key: ${NCP_SECRET_KEY:disabled}
+            service-id: ${NCP_SMS_SERVICE_ID:disabled}
+            from-number: ${NCP_SMS_FROM_NUMBER:disabled}
+            api-url: ${NCP_SMS_API_URL}
+
+    server:
+      error:
+        include-message: never
+        include-binding-errors: never
+        include-stacktrace: never
+        include-exception: false 

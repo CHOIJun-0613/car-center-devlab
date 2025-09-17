@@ -1,0 +1,118 @@
+---
+alwaysApply: false
+---
+# Spring Boot Project Setup Rules
+
+## 프로젝트 기본 설정
+
+### 기술 스택
+- **Spring Boot**: 3.4.1
+- **Java**: 17
+- **Gradle**: 8.14.3
+- **Database**: PostgreSQL (production), H2 (test)
+- **ORM**: MyBatis
+- **Authentication**: JWT
+- **API Style**: RESTful API
+
+### 패키지 구조 [[memory:4205676]]
+```
+com.carcare
+├── CarCenterApplication.java (메인 클래스)
+├── config/           # 설정 클래스
+├── common/           # 공통 유틸리티
+│   ├── exception/    # 예외 처리
+│   ├── response/     # 공통 응답 DTO
+│   └── util/         # 유틸리티 클래스
+├── security/         # JWT 보안 설정
+│   ├── config/
+│   ├── filter/
+│   └── service/
+└── domain/           # 도메인별 패키지
+    └── {domain-name}/
+        ├── controller/   # REST 컨트롤러
+        ├── service/      # 비즈니스 로직
+        ├── repository/   # MyBatis 매퍼 인터페이스
+        ├── dto/         # 데이터 전송 객체
+        ├── entity/      # 엔티티 클래스
+        └── exception/   # 도메인별 예외
+```
+
+### 의존성 관리
+- Gradle 8.14.3 사용
+- Spring Boot 3.4.1 기반
+- MyBatis Spring Boot Starter 3.0.4
+- JWT 라이브러리: jjwt 0.12.6
+- PostgreSQL 드라이버
+- 테스트용 H2 데이터베이스
+- Lombok 사용 권장
+- **Swagger/OpenAPI**: springdoc-openapi-starter-webmvc-ui 2.7.0 (Spring Boot 3.4.1 호환)
+- **API 문서화**: 모든 Controller에 Swagger 어노테이션 필수 적용
+
+### 개발 환경 설정
+- UTF-8 인코딩 필수
+- Java 17 툴체인 사용
+- Spring Boot DevTools 활용
+- PostgreSQL MCP를 통한 데이터베이스 스키마 확인
+- Task-Master MCP를 통한 태스크 단위 개발 관리
+
+### 개발 프로세스 규칙
+- **태스크 단위 개발**: task-master MCP를 이용해서 태스크 단위로 개발 진행
+- **진행사항 업데이트**: 개발 진행사항을 반드시 task-master에 업데이트
+- **테스트 필수**: 개발된 모든 프로그램은 반드시 테스트 프로그램을 작성하여 검증 # Spring Boot Project Setup Rules
+
+## 프로젝트 기본 설정
+
+### 기술 스택
+- **Spring Boot**: 3.4.1
+- **Java**: 17
+- **Gradle**: 8.14.3
+- **Database**: PostgreSQL (production), H2 (test)
+- **ORM**: MyBatis
+- **Authentication**: JWT
+- **API Style**: RESTful API
+
+### 패키지 구조 [[memory:4205676]]
+```
+com.carcare
+├── CarCenterApplication.java (메인 클래스)
+├── config/           # 설정 클래스
+├── common/           # 공통 유틸리티
+│   ├── exception/    # 예외 처리
+│   ├── response/     # 공통 응답 DTO
+│   └── util/         # 유틸리티 클래스
+├── security/         # JWT 보안 설정
+│   ├── config/
+│   ├── filter/
+│   └── service/
+└── domain/           # 도메인별 패키지
+    └── {domain-name}/
+        ├── controller/   # REST 컨트롤러
+        ├── service/      # 비즈니스 로직
+        ├── repository/   # MyBatis 매퍼 인터페이스
+        ├── dto/         # 데이터 전송 객체
+        ├── entity/      # 엔티티 클래스
+        └── exception/   # 도메인별 예외
+```
+
+### 의존성 관리
+- Gradle 8.14.3 사용
+- Spring Boot 3.4.1 기반
+- MyBatis Spring Boot Starter 3.0.4
+- JWT 라이브러리: jjwt 0.12.6
+- PostgreSQL 드라이버
+- 테스트용 H2 데이터베이스
+- Lombok 사용 권장
+- **Swagger/OpenAPI**: springdoc-openapi-starter-webmvc-ui 2.7.0 (Spring Boot 3.4.1 호환)
+- **API 문서화**: 모든 Controller에 Swagger 어노테이션 필수 적용
+
+### 개발 환경 설정
+- UTF-8 인코딩 필수
+- Java 17 툴체인 사용
+- Spring Boot DevTools 활용
+- PostgreSQL MCP를 통한 데이터베이스 스키마 확인
+- Task-Master MCP를 통한 태스크 단위 개발 관리
+
+### 개발 프로세스 규칙
+- **태스크 단위 개발**: task-master MCP를 이용해서 태스크 단위로 개발 진행
+- **진행사항 업데이트**: 개발 진행사항을 반드시 task-master에 업데이트
+- **테스트 필수**: 개발된 모든 프로그램은 반드시 테스트 프로그램을 작성하여 검증 
